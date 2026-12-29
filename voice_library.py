@@ -223,9 +223,9 @@ BUILTIN_VOICES: list[dict[str, Any]] = [
         "edgeRate": "+16%",
         "edgePitch": "-10Hz",
         "af": (
-            "asetrate=44100*0.92,aresample=44100,atempo=1.12,"
-            "highpass=f=115,equalizer=f=950:t=q:w=1.1:g=4.8,"
-            "equalizer=f=2600:t=q:w=1.3:g=3.6,acompressor=threshold=-20dB:ratio=4:attack=3:release=40:makeup=3"
+            "aresample=44100,asetrate=44100*0.92,aresample=44100,atempo=1.10,"
+            "highpass=f=115,equalizer=f=950:t=q:w=1.1:g=4.5,"
+            "equalizer=f=2600:t=q:w=1.3:g=3.5,acompressor=threshold=-20dB:ratio=4:attack=3:release=40:makeup=3"
         ),
     },
     {
@@ -238,12 +238,12 @@ BUILTIN_VOICES: list[dict[str, Any]] = [
         "engine": "edge",
         "cloneable": True,
         "edgeVoice": "fr-FR-RemyMultilingualNeural",
-        "edgeRate": "+18%",
-        "edgePitch": "+22Hz",
+        "edgeRate": "+16%",
+        "edgePitch": "+16Hz",
         "af": (
-            "asetrate=44100*1.22,aresample=44100,atempo=0.87,"
-            "highpass=f=145,equalizer=f=2300:t=q:w=1.2:g=3.5,"
-            "tremolo=f=6.5:d=0.14"
+            "aresample=44100,asetrate=44100*1.18,aresample=44100,atempo=0.89,"
+            "highpass=f=145,equalizer=f=2300:t=q:w=1.2:g=3.2,"
+            "tremolo=f=6.5:d=0.12"
         ),
     },
     {
@@ -255,12 +255,12 @@ BUILTIN_VOICES: list[dict[str, Any]] = [
         "desc": "Voix ultra-aiguë, joviale et bondissante, parfaite pour les histoires absurdes et memes TikTok.",
         "engine": "edge",
         "cloneable": True,
-        "edgeVoice": "fr-BE-GerardNeural",
-        "edgeRate": "+20%",
-        "edgePitch": "+26Hz",
+        "edgeVoice": "fr-FR-EloiseNeural",
+        "edgeRate": "+16%",
+        "edgePitch": "+18Hz",
         "af": (
-            "asetrate=44100*1.32,aresample=44100,atempo=0.82,"
-            "highpass=f=180,equalizer=f=3200:t=q:w=1.1:g=4.0"
+            "aresample=44100,asetrate=44100*1.20,aresample=44100,atempo=0.88,"
+            "highpass=f=180,equalizer=f=3200:t=q:w=1.1:g=3.5"
         ),
     },
     {
@@ -274,10 +274,10 @@ BUILTIN_VOICES: list[dict[str, Any]] = [
         "cloneable": True,
         "edgeVoice": "fr-BE-GerardNeural",
         "edgeRate": "-2%",
-        "edgePitch": "-16Hz",
+        "edgePitch": "-14Hz",
         "af": (
-            "asetrate=44100*0.84,aresample=44100,atempo=1.18,"
-            "equalizer=f=110:t=q:w=1.0:g=6.0,equalizer=f=2800:t=q:w=1.4:g=3.0,"
+            "aresample=44100,asetrate=44100*0.84,aresample=44100,atempo=1.17,"
+            "equalizer=f=110:t=q:w=1.0:g=5.5,equalizer=f=2800:t=q:w=1.4:g=3.0,"
             "acompressor=threshold=-22dB:ratio=4.5:attack=5:release=60:makeup=4"
         ),
     },
@@ -290,12 +290,12 @@ BUILTIN_VOICES: list[dict[str, Any]] = [
         "desc": "Voix claire, vive et légèrement plus haute façon petite mascotte IA ultra-sympathique.",
         "engine": "edge",
         "cloneable": True,
-        "edgeVoice": "fr-FR-YvesNeural",
-        "edgeRate": "+11%",
-        "edgePitch": "+12Hz",
+        "edgeVoice": "fr-FR-RemyMultilingualNeural",
+        "edgeRate": "+10%",
+        "edgePitch": "+10Hz",
         "af": (
-            "asetrate=44100*1.09,aresample=44100,atempo=0.95,"
-            "highpass=f=120,equalizer=f=3600:t=q:w=1.3:g=3.0"
+            "aresample=44100,asetrate=44100*1.08,aresample=44100,atempo=0.95,"
+            "highpass=f=120,equalizer=f=3600:t=q:w=1.3:g=2.8"
         ),
     },
     {
@@ -644,6 +644,42 @@ async def _edge_tts_to_mp3(text: str, edge_voice: str, rate: str, pitch: str, ou
     await comm.save(str(out_mp3))
 
 
+def normalize_wav_exact(wav_path: Path, target_rms_db: float = -14.0) -> None:
+    """
+    True active-speech RMS normalization (-14.0 dBFS) + transparent soft-clip limiter.
+    Ensures EVERY voice (Edge-TTS, Characters, Chatterbox, Fish Audio) plays at the exact same loud, clear volume.
+    """
+    import numpy as np
+    import soundfile as sf
+
+    y, sr = sf.read(str(wav_path), dtype="float32")
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    if len(y) == 0:
+        return
+
+    # Measure RMS over active speech samples (above -45 dBFS) so pauses don't skew gain
+    abs_y = np.abs(y)
+    active = y[abs_y > 0.0056]
+    if len(active) < int(0.05 * sr):
+        active = y
+    rms = float(np.sqrt(np.mean(active.astype(np.float64) ** 2) + 1e-12))
+    target_rms = 10.0 ** (target_rms_db / 20.0)
+    gain = min(12.0, max(0.15, target_rms / rms))
+    y = y * gain
+
+    # Soft knee limiter above 0.78 -> max ceiling 0.94 (prevents harsh clipping while keeping loudness uniform)
+    ceiling = 0.94
+    knee = 0.78
+    over = np.abs(y) > knee
+    if np.any(over):
+        sign = np.sign(y[over])
+        excess = (np.abs(y[over]) - knee) / (ceiling - knee)
+        y[over] = sign * (knee + (ceiling - knee) * np.tanh(excess))
+
+    sf.write(str(wav_path), y.astype(np.float32), sr, subtype="PCM_16")
+
+
 def synthesize_to_wav(
     voice_id: str,
     text: str,
@@ -655,8 +691,8 @@ def synthesize_to_wav(
     fallback_ref_wav: str | None = None,
 ) -> Path:
     """
-    Generate a clean 44.1 kHz mono WAV file for any voice in the library
-    (Edge-TTS + FFmpeg character DSP OR Chatterbox Multilingual RTX).
+    Generate a clean 44.1 kHz mono WAV file normalized to exact -14.0 dBFS RMS
+    for any voice in the library (Edge-TTS + FFmpeg character DSP OR Chatterbox Multilingual RTX).
     """
     voice = get_voice(voice_id)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
@@ -684,10 +720,11 @@ def synthesize_to_wav(
             "areverse,"
             "silenceremove=start_periods=1:start_duration=0.04:start_threshold=-38dB,"
             "areverse,"
-            f"atempo={tempo:.2f},loudnorm=I=-16:TP=-1.5:LRA=11"
+            f"atempo={tempo:.2f}"
         )
         run_ffmpeg(["-i", str(raw_w), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)])
         raw_w.unlink(missing_ok=True)
+        normalize_wav_exact(out_wav, target_rms_db=-14.0)
         return out_wav
 
     # Edge-TTS + optional character DSP chain
@@ -708,9 +745,10 @@ def synthesize_to_wav(
         "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-40dB,"
         "areverse"
     )
-    full_af = f"{trim},{base_af},loudnorm=I=-16:TP=-1.5:LRA=11" if base_af else f"{trim},loudnorm=I=-16:TP=-1.5:LRA=11"
+    full_af = f"{trim},{base_af}" if base_af else trim
     run_ffmpeg(["-i", str(tmp_mp3), "-af", full_af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)])
     tmp_mp3.unlink(missing_ok=True)
+    normalize_wav_exact(out_wav, target_rms_db=-14.0)
     return out_wav
 
 

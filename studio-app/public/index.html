@@ -897,8 +897,9 @@
               </div>
               <div class="voice-desc">${(tagsStr || it.description || "Voix communautaire Fish Audio").replace(/</g, "&lt;")}</div>
               <div class="voice-actions">
-                <button class="btn btn-secondary btn-sm" onclick="playFishSample(${idx})">🔊 Écouter</button>
-                <button class="btn ${already ? "btn-green" : "btn-purple"} btn-sm" id="fish-imp-${idx}" onclick="importFishVoice(${idx})">${already ? "✓ Importée" : "⬇️ Importer"}</button>
+                <button class="btn btn-green btn-sm" id="fish-test-${idx}" onclick="importAndTestFishVoice(${idx})">▶ Tester ma phrase</button>
+                <button class="btn btn-secondary btn-sm" onclick="playFishSample(${idx})">🔊 Démo auteur</button>
+                <button class="btn ${already ? "btn-secondary" : "btn-purple"} btn-sm" id="fish-imp-${idx}" onclick="importFishVoice(${idx})">${already ? "✓ Importée" : "⬇️ Importer"}</button>
               </div>
             </div>
           `;
@@ -916,10 +917,45 @@
       if (!it || !it.sampleUrl) return;
       const lbl = document.getElementById("libAudioLabel");
       const la = document.getElementById("libAudioPlayer");
-      lbl.textContent = `🐟 Aperçu Fish Audio : ${it.title}`;
+      lbl.textContent = `🔊 Démo originale de l'auteur Fish Audio : ${it.title} (clique sur « ▶ Tester ma phrase » pour lire ton texte !)`;
       lbl.style.color = "#60a5fa";
       la.src = it.sampleUrl;
       la.play().catch(() => {});
+    }
+
+    async function importAndTestFishVoice(idx) {
+      const it = fishResults[idx];
+      if (!it) return;
+      const btn = document.getElementById("fish-test-" + idx);
+      const lbl = document.getElementById("libAudioLabel");
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ Import + RTX…"; }
+      lbl.textContent = `⏳ Import Fish Audio + génération de TA phrase avec « ${it.title} » (RTX 5060)…`;
+      lbl.style.color = "#f59e0b";
+      try {
+        const impRes = await fetch("/api/fish/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fishId: it.id,
+            title: it.title,
+            sampleUrl: it.sampleUrl,
+            emoji: "🐟",
+            desc: (it.tags || []).slice(0, 5).join(" • ") || it.description || "Voix Fish Audio",
+          }),
+        });
+        const impData = await impRes.json();
+        if (!impRes.ok || !impData.ok) throw new Error(impData.error || "Erreur import Fish Audio");
+        await loadVoices();
+        selectVoice(impData.voice.id);
+        const impBtn = document.getElementById("fish-imp-" + idx);
+        if (impBtn) { impBtn.className = "btn btn-secondary btn-sm"; impBtn.textContent = "✓ Importée"; }
+        await previewVoice(impData.voice.id, null, null);
+      } catch (err) {
+        alert("Erreur : " + err.message);
+        lbl.textContent = "❌ " + err.message;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "▶ Tester ma phrase"; }
+      }
     }
 
     async function importFishVoice(idx) {

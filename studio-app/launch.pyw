@@ -76,8 +76,63 @@ def ensure_server(app_dir: Path, server_js: Path) -> None:
             break
 
 
+def set_hwnd_aumid(hwnd: int, aumid: str) -> None:
+    """Set System.AppUserModel.ID directly on the HWND's Win32 IPropertyStore so Seelen UI & Taskbar match our icon."""
+    try:
+        from ctypes import POINTER, Structure, byref, c_uint, c_ulong, c_ushort, c_void_p, c_wchar_p, cast, windll
+
+        class GUID(Structure):
+            _fields_ = [
+                ("Data1", c_ulong),
+                ("Data2", c_ushort),
+                ("Data3", c_ushort),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        class PROPERTYKEY(Structure):
+            _fields_ = [("fmtid", GUID), ("pid", c_uint)]
+
+        class PROPVARIANT(Structure):
+            _fields_ = [
+                ("vt", c_ushort),
+                ("r1", c_ushort),
+                ("r2", c_ushort),
+                ("r3", c_ushort),
+                ("val", c_wchar_p),
+                ("pad", c_void_p),
+            ]
+
+        # IID_IPropertyStore = {886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}
+        iid_ps = GUID(0x886D8EEB, 0x8CF2, 0x4446, (ctypes.c_ubyte * 8)(0x8D, 0x02, 0xCD, 0xBA, 0x1D, 0xBD, 0xCF, 0x99))
+        # PKEY_AppUserModel_ID = {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, pid 5
+        pkey_aumid = PROPERTYKEY(
+            GUID(0x9F4C2855, 0x9F79, 0x4B39, (ctypes.c_ubyte * 8)(0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3)),
+            5,
+        )
+
+        store = c_void_p()
+        hr = windll.shell32.SHGetPropertyStoreForWindow(hwnd, byref(iid_ps), byref(store))
+        if hr != 0 or not store.value:
+            return
+
+        # IPropertyStore vtable: 0=QI, 1=AddRef, 2=Release, 3=GetCount, 4=GetAt, 5=GetValue, 6=SetValue, 7=Commit
+        vtable = cast(cast(store, POINTER(c_void_p)).contents, POINTER(c_void_p))
+        set_val_fn = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p, POINTER(PROPERTYKEY), POINTER(PROPVARIANT))(vtable[6])
+        commit_fn = ctypes.WINFUNCTYPE(ctypes.c_long, c_void_p)(vtable[7])
+        release_fn = ctypes.WINFUNCTYPE(c_ulong, c_void_p)(vtable[2])
+
+        pv = PROPVARIANT()
+        pv.vt = 31  # VT_LPWSTR
+        pv.val = aumid
+        set_val_fn(store, byref(pkey_aumid), byref(pv))
+        commit_fn(store)
+        release_fn(store)
+    except Exception:
+        traceback.print_exc()
+
+
 def apply_win32_window_branding(ico_path: Path) -> None:
-    """Pure thread-safe Win32 branding: dark titlebar + HD icon + foreground focus."""
+    """Pure thread-safe Win32 branding: HWND AppUserModelID + dark titlebar + HD icon + foreground focus."""
     if os.name != "nt":
         return
     user32 = ctypes.windll.user32
@@ -91,6 +146,8 @@ def apply_win32_window_branding(ico_path: Path) -> None:
         time.sleep(0.1)
     if not hwnd:
         return
+
+    set_hwnd_aumid(hwnd, APP_UMID)
 
     try:
         # Dark titlebar (Windows 10/11)
