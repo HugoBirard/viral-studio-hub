@@ -27,8 +27,8 @@ REMOTION_DIR = Path(__file__).resolve().parent
 _LOCAL_REF = REMOTION_DIR / "assets" / "voice_ref.wav"
 _SIBLING_REF = REMOTION_DIR.parent / "studio-video-ia" / "assets" / "voice_ref.wav"
 VOICE_REF = _LOCAL_REF if _LOCAL_REF.exists() else _SIBLING_REF
-BEAT_PAUSE = 0.16
-END_PAD = 0.70
+BEAT_PAUSE = 0.09
+END_PAD = 0.55
 
 
 def run_ffmpeg(args: list[str]) -> None:
@@ -133,7 +133,24 @@ def generate_minimal_ui_bed(out_wav: Path, total_duration: float, scene_starts: 
             u = np.linspace(0.0, 1.0, wL)
             noise = rng.normal(0.0, 1.0, wL)
             smooth = np.convolve(noise, np.ones(35) / 35.0, mode="same")
-            audio[wpos : wpos + wL] += 0.13 * smooth * (np.sin(np.pi * u) ** 2)
+            audio[wpos : wpos + wL] += 0.15 * smooth * (np.sin(np.pi * u) ** 2)
+
+        # Crisp tactile UI slice/click transient (22ms) for snappy Reel pacing
+        cpos = max(0, int(sc_t * sr))
+        cL = min(int(0.022 * sr), n - cpos)
+        if cL > 10:
+            u = np.linspace(0.0, 1.0, cL)
+            click = 0.18 * np.sin(2 * np.pi * (1600.0 - 900.0 * u) * u * 0.022) * np.exp(-u * 6.0)
+            audio[cpos : cpos + cL] += click
+
+    # Warm harmonic payoff chime on the final scene reveal
+    if len(scene_starts) >= 2:
+        fpos = max(0, int(scene_starts[-1] * sr))
+        fL = min(int(0.55 * sr), n - fpos)
+        if fL > 50:
+            u = np.linspace(0.0, fL / sr, fL, endpoint=False)
+            chime = (0.14 * np.sin(2 * np.pi * 523.25 * u) + 0.10 * np.sin(2 * np.pi * 659.25 * u) + 0.09 * np.sin(2 * np.pi * 783.99 * u)) * np.exp(-u * 4.2)
+            audio[fpos : fpos + fL] += chime
 
     # Fade in & out
     fi = min(int(0.6 * sr), n)
@@ -248,7 +265,7 @@ def main(ep_json_path: Path) -> None:
                 print(f"      (retry {sid}_p{pi} #{attempt + 2}: {len(pw)}/{exp_n} mots)")
 
             is_last = pi == len(phrases) - 1
-            pad_s = (END_PAD if i == len(ep["scenes"]) - 1 else BEAT_PAUSE) if is_last else 0.06
+            pad_s = (END_PAD if i == len(ep["scenes"]) - 1 else BEAT_PAUSE) if is_last else 0.03
             if pw:
                 cut_e = pw[-1]["end"] + 0.10
                 run_ffmpeg(

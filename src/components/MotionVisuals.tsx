@@ -14,6 +14,7 @@ export interface VisualSpec {
     | "nate_glass_3d"
     | "ps2_cutscene"
     | "video_clip"
+    | "reel_stack"
     | "photo_card";
   props?: Record<string, any>;
 }
@@ -789,6 +790,133 @@ export const MotionVisual: React.FC<MotionVisualProps> = ({
             <div style={{ fontSize: 22, marginTop: 10 }}>Importe un clip .mp4 généré par WanGP ou Open Higgsfield</div>
           </div>
         )}
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // 10b. STUDIO REEL PRO (style @blandine.brunet / HyperFrames 60fps)
+  // Stacked 3D timeline cards, live timecode, orbiting 3D badges, audio wave & starburst
+  // -------------------------------------------------------------------------
+  if (spec.type === "reel_stack") {
+    const badges: Array<{ icon: string; label: string; color: string }> = p.badges ?? [
+      { icon: "✂️", label: "Cut Auto", color: "#EC4899" },
+      { icon: "Aa", label: "Whisper", color: "#14B8A6" },
+      { icon: "✦", label: "60 FPS", color: "#A855F7" },
+      { icon: "🔊", label: "SFX Pro", color: "#38BDF8" },
+    ];
+    const secStr = String(Math.floor(localFrame / fps) % 60).padStart(2, "0");
+    const frmStr = String(localFrame % fps).padStart(2, "0");
+    const cardTilt = Math.sin(localFrame * 0.04) * 5;
+    const starSpin = Math.sin(localFrame * 0.08) * 6;
+
+    return (
+      <div style={{ perspective: 1100, width: 880, height: 640, position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        {/* Back depth cards (stacked 3D slices) */}
+        <div
+          style={{
+            position: "absolute",
+            width: 740,
+            height: 430,
+            borderRadius: 34,
+            background: "rgba(56, 189, 248, 0.10)",
+            border: "2px solid rgba(56, 189, 248, 0.25)",
+            transform: `translate(-26px, -28px) rotate(-4deg) scale(${0.92 + enter * 0.04})`,
+            opacity: enter * 0.75,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            width: 740,
+            height: 430,
+            borderRadius: 34,
+            background: "rgba(250, 204, 21, 0.08)",
+            border: "2px solid rgba(250, 204, 21, 0.25)",
+            transform: `translate(24px, 24px) rotate(3.5deg) scale(${0.92 + enter * 0.04})`,
+            opacity: enter * 0.75,
+          }}
+        />
+
+        {/* Main 3D center card */}
+        <div
+          style={{
+            width: 780,
+            padding: "36px 40px",
+            borderRadius: 34,
+            background: theme.cardBg,
+            border: `3px solid ${theme.cardBorder}`,
+            backdropFilter: "blur(20px)",
+            boxShadow: `0 0 60px ${theme.accentSoft}, 0 30px 70px ${theme.shadow}`,
+            transform: `scale(${interpolate(enter, [0, 1], [0.82, 1])}) rotateY(${cardTilt}deg)`,
+            opacity: enter,
+            fontFamily: "'Segoe UI', system-ui, sans-serif",
+            position: "relative",
+          }}
+        >
+          {/* Red live timecode pill + starburst badge */}
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
+            <div style={{ background: "#EF4444", color: "#FFF", fontWeight: 900, fontSize: 22, padding: "8px 18px", borderRadius: 12, fontFamily: "Consolas, monospace", letterSpacing: "0.06em" }}>
+              ● 00:{secStr}:{frmStr}
+            </div>
+            <div
+              style={{
+                background: theme.accent,
+                color: theme.accentText,
+                fontWeight: 900,
+                fontSize: 26,
+                padding: "10px 22px",
+                borderRadius: 99,
+                transform: `rotate(${starSpin}deg)`,
+                boxShadow: "0 10px 25px rgba(250, 204, 21, 0.35)",
+              }}
+            >
+              {p.starburst ?? "0 € • 100 % LOCAL"}
+            </div>
+          </div>
+
+          <div style={{ fontSize: 52, fontWeight: 900, color: theme.text, lineHeight: 1.1, letterSpacing: "-0.02em" }}>
+            {p.title ?? "Montage 60 FPS Automatisé"}
+          </div>
+          <div style={{ fontSize: 26, fontWeight: 600, color: theme.textMuted, marginTop: 12 }}>
+            {p.subtitle ?? "Blancs coupés • Sous-titres mot à mot • SFX synchronisés"}
+          </div>
+
+          {/* Live animated waveform bar */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, height: 64, marginTop: 26, padding: "0 8px" }}>
+            {Array.from({ length: 28 }).map((_, idx) => {
+              const h = 14 + Math.abs(Math.sin(localFrame * 0.22 + idx * 0.65)) * 46;
+              const col = idx % 3 === 0 ? theme.accent : theme.secondaryAccent;
+              return <div key={idx} style={{ width: 12, height: h, borderRadius: 99, background: col, opacity: 0.9 }} />;
+            })}
+          </div>
+
+          {/* Floating 3D feature badges row */}
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 14, marginTop: 24 }}>
+            {badges.map((b, i) => {
+              const sp = spring({ frame: Math.max(0, localFrame - i * 6), fps, config: { damping: 12, stiffness: 150 } });
+              const floatY = Math.sin(localFrame * 0.08 + i * 1.4) * 6;
+              return (
+                <div
+                  key={i}
+                  style={{
+                    flex: 1,
+                    background: "rgba(255,255,255,0.06)",
+                    border: `2px solid ${b.color}`,
+                    borderRadius: 20,
+                    padding: "12px 10px",
+                    textAlign: "center",
+                    transform: `translateY(${(1 - sp) * 40 + floatY}px) scale(${0.8 + sp * 0.2})`,
+                    opacity: sp,
+                  }}
+                >
+                  <div style={{ fontSize: 30, fontWeight: 900, color: b.color }}>{b.icon}</div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: theme.text, marginTop: 4 }}>{b.label}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       </div>
     );
   }

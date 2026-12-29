@@ -21,6 +21,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+# Force UTF-8 stdio on Windows (prevents cp1252 UnicodeEncodeError on emojis/accents!)
+for _stream in (sys.stdout, sys.stderr, sys.stdin):
+    try:
+        if _stream and hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 import imageio_ffmpeg
 
 REMOTION_DIR = Path(__file__).resolve().parent
@@ -836,36 +844,36 @@ def main() -> None:
                 resp = {"id": req_id, "ok": True, "out": str(out_p), "elapsedSec": round(time.time() - t0, 2)}
             except Exception as exc:
                 resp = {"id": req_id, "ok": False, "error": str(exc)}
-            print("VSH_JSON::" + json.dumps(resp, ensure_ascii=False), flush=True)
+            print("VSH_JSON::" + json.dumps(resp, ensure_ascii=True), flush=True)
         return
     if args.cmd == "list":
-        print(json.dumps({"voices": list_all_voices(), "defaultPhrase": DEFAULT_TEST_PHRASE}, ensure_ascii=False))
+        print(json.dumps({"voices": list_all_voices(), "defaultPhrase": DEFAULT_TEST_PHRASE}, ensure_ascii=True))
     elif args.cmd == "preview":
         t0 = time.time()
         out_p = Path(args.out).resolve()
         synthesize_to_wav(args.voice_id, args.text, out_p)
-        print(json.dumps({"ok": True, "out": str(out_p), "elapsedSec": round(time.time() - t0, 2)}, ensure_ascii=False))
+        print(json.dumps({"ok": True, "out": str(out_p), "elapsedSec": round(time.time() - t0, 2)}, ensure_ascii=True))
     elif args.cmd == "add-custom":
         v = register_custom_voice(args.name, Path(args.file), emoji=args.emoji, desc=args.desc, start_s=args.start, duration_s=args.duration)
-        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=True))
     elif args.cmd == "upgrade-clone":
         v = upgrade_builtin_clone(args.voice_id, Path(args.file), start_s=args.start, duration_s=args.duration)
-        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=True))
     elif args.cmd == "clone-url-custom":
         v = clone_from_url_custom(args.url, args.name, emoji=args.emoji, desc=args.desc, start_s=args.start, duration_s=args.duration)
-        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=True))
     elif args.cmd == "clone-url-upgrade":
         v = clone_from_url_upgrade(args.url, args.voice_id, start_s=args.start, duration_s=args.duration)
-        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=True))
     elif args.cmd == "fish-search":
         res = fish_search(query=args.query, language=args.language, page_size=args.limit)
-        print(json.dumps({"ok": True, **res}, ensure_ascii=False))
+        print(json.dumps({"ok": True, **res}, ensure_ascii=True))
     elif args.cmd == "fish-import":
         v = fish_import(args.fish_id, args.title, args.sample_url, emoji=args.emoji, desc=args.desc)
-        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=True))
     elif args.cmd == "delete":
         removed = delete_custom_voice(args.voice_id)
-        print(json.dumps({"ok": removed}, ensure_ascii=False))
+        print(json.dumps({"ok": removed}, ensure_ascii=True))
 
 
 if __name__ == "__main__":

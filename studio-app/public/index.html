@@ -297,6 +297,7 @@
                 <option value="cityDay">In My City — Jour (Blocs colorés)</option>
                 <option value="cityNight">In My City — Nuit (Dystopique)</option>
                 <option value="ps2Retro">3DDamien — PS2 Rétro CRT</option>
+                <option value="reelTeal">Studio Reel Pro — Bleu Pétrole & Or (@blandine)</option>
               </select>
             </div>
           </div>
@@ -533,6 +534,7 @@
       "in-my-city": "linear-gradient(90deg, #DCEFFF, #FFD166, #FF5A5F)",
       "ps2-3ddamien": "linear-gradient(90deg, #0B0D14, #38BDF8, #F43F5E)",
       "togi-3d": "linear-gradient(90deg, #131312, #E07D5B, #A855F7)",
+      "reel-studio-pro": "linear-gradient(90deg, #071A22, #38BDF8, #FACC15)",
     };
 
     let presets = [];
@@ -1059,6 +1061,7 @@
                   ["mini_city", "In My City — Ville 3D Blocs"],
                   ["ps2_cutscene", "3DDamien — Cinématique PS2 CRT"],
                   ["video_clip", "Togi / WanGP — Clip Vidéo (.mp4)"],
+                  ["reel_stack", "Studio Reel Pro — Cartes 3D + Onde + Badges (@blandine)"],
                   ["photo_card", "Photo encadrée 3D"],
                 ].map(([v, lbl]) => `<option value="${v}" ${sc.visual.type === v ? "selected" : ""}>${lbl}</option>`).join("")}
               </select>

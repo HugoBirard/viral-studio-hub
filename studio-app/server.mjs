@@ -318,9 +318,58 @@ const PRESETS = [
       ],
     },
   },
+  {
+    styleId: "reel-studio-pro",
+    name: "Studio Reel Pro (@blandine)",
+    badge: "60 FPS • Rythme & SFX",
+    desc: "Fond bleu-pétrole studio, cartes 3D empilées avec timecode, badges flottants, onde audio réactive, blancs coupés serrés et SFX sur chaque beat.",
+    themeId: "reelTeal",
+    showMascot: false,
+    episode: {
+      episodeId: "reel-studio-pro-demo",
+      brand: "STUDIO REEL PRO",
+      themeId: "reelTeal",
+      captionPosition: "top",
+      showMascot: false,
+      scenes: [
+        {
+          id: "scene_01",
+          mood: "shocked",
+          headline: "Arrête de payer 497 €",
+          visual: {
+            type: "reel_stack",
+            props: {
+              title: "Montage IA 60 FPS",
+              subtitle: "Blancs coupés • Sous-titres mot à mot • Bruitages auto",
+              starburst: "497 € → 0 €",
+            },
+          },
+          text: "Tous les créateurs vendent des formations hors de prix pour monter des vidéos virales avec l'IA, alors que tu peux tout faire gratuitement en local !",
+        },
+        {
+          id: "scene_02",
+          mood: "celebrate",
+          headline: "Rythme + SFX synchronisés",
+          visual: {
+            type: "reel_stack",
+            props: {
+              title: "Zéro blanc. Zéro temps mort.",
+              subtitle: "Chaque changement de scène déclenche pop, whoosh & animation 3D",
+              starburst: "60 FPS NATIF",
+            },
+          },
+          text: "Chaque silence est coupé au millimètre, chaque mot s'affiche en haut dans la zone sécurisée, et chaque transition claque avec un bruitage synchronisé !",
+        },
+      ],
+    },
+  },
 ];
 
 const WANGP_PROMPTS = [
+  {
+    style: "Studio Reel Pro (Marionnette 3D / Claymation @blandine)",
+    prompt: "Stylized 3D sculpted claymation puppet character wearing a cozy knit sweater in a glowing dark-teal studio, expressive hands holding a glowing yellow badge, Pixar tactile lighting, crisp depth of field, 9:16 vertical",
+  },
   {
     style: "3DDamien (PS2 Rétro)",
     prompt: "Early 2000s PlayStation 2 video game cutscene, chunky low-poly 3D character standing in a moody neon convenience store at night, stiff retro character animation, CRT scanline atmosphere, 9:16 vertical",
@@ -405,9 +454,11 @@ function streamFileRange(req, res, filePath, contentType) {
   }
 }
 
+const PY_ENV = { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" };
+
 function runProcess(cmd, args, cwd) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, windowsHide: true });
+    const child = spawn(cmd, args, { cwd, windowsHide: true, env: PY_ENV });
     child.stdout.on("data", (d) => d.toString("utf8").split("\n").forEach(appendLog));
     child.stderr.on("data", (d) => d.toString("utf8").split("\n").forEach(appendLog));
     child.on("error", reject);
@@ -480,7 +531,7 @@ function stopVoiceWorker() {
 
 function ensureVoiceWorker() {
   if (voiceWorker && !voiceWorker.killed && voiceWorker.exitCode === null) return voiceWorker;
-  const child = spawn(PYTHON_EXE, ["-u", VOICE_LIB_PY, "worker"], { cwd: REMOTION_DIR, windowsHide: true });
+  const child = spawn(PYTHON_EXE, ["-u", VOICE_LIB_PY, "worker"], { cwd: REMOTION_DIR, windowsHide: true, env: PY_ENV });
   voiceWorker = child;
   voiceWorkerBuf = "";
 
@@ -541,7 +592,7 @@ function runVoicePreviewSerialized(voiceId, text, outFile) {
 
 function runPythonCapture(args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(PYTHON_EXE, args, { cwd: REMOTION_DIR, windowsHide: true });
+    const child = spawn(PYTHON_EXE, args, { cwd: REMOTION_DIR, windowsHide: true, env: PY_ENV });
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d.toString("utf8")));

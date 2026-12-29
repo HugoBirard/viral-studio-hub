@@ -171,8 +171,8 @@ def apply_win32_window_branding(ico_path: Path) -> None:
         pass
 
     try:
-        SW_SHOW = 5
-        user32.ShowWindow(hwnd, SW_SHOW)
+        SW_MAXIMIZE = 3
+        user32.ShowWindow(hwnd, SW_MAXIMIZE)
         user32.SetForegroundWindow(hwnd)
     except Exception:
         pass
@@ -222,7 +222,7 @@ def main() -> None:
         try:
             existing = ctypes.windll.user32.FindWindowW(None, APP_TITLE)
             if existing:
-                ctypes.windll.user32.ShowWindow(existing, 9)  # SW_RESTORE
+                ctypes.windll.user32.ShowWindow(existing, 3)  # SW_MAXIMIZE
                 ctypes.windll.user32.SetForegroundWindow(existing)
                 return
         except Exception:
@@ -240,6 +240,7 @@ def main() -> None:
             width=1420,
             height=900,
             min_size=(960, 640),
+            maximized=True,
             background_color="#0e0e11",
         )
         threading.Thread(target=apply_win32_window_branding, args=(ico_path,), daemon=True).start()
