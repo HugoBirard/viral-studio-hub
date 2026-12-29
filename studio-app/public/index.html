@@ -376,6 +376,40 @@
 
       <div class="voices-grid" id="voicesGrid"></div>
 
+      <!-- FISH AUDIO PUBLIC CATALOG BROWSER -->
+      <div class="panel" style="margin-bottom:22px;border-color:#2b3a4a;background:linear-gradient(135deg,#141923,#15171e);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <p class="section-title" style="margin:0;color:#60a5fa;">🐟 Explorer le catalogue public Fish Audio (1 000+ voix FR & mondiales • 0 €)</p>
+          <span id="fishTotalBadge" style="font-size:12px;color:var(--muted);font-weight:700;">Recherche en direct sans clé API</span>
+        </div>
+        <p style="font-size:12.5px;color:var(--muted);margin:0 0 12px;line-height:1.45;">
+          Écoute les aperçus directement depuis la bibliothèque publique <strong>Fish Audio</strong>, puis clique sur <strong>« ⬇️ Importer »</strong> pour les ajouter à ta bibliothèque locale <strong>Chatterbox RTX 5060</strong> (utilisation illimitée et 100 % gratuite !).
+        </p>
+        <div class="row" style="margin-bottom:10px;">
+          <div style="grid-column:span 2;">
+            <input id="fishSearchInput" placeholder="Rechercher sur Fish Audio (ex : narrateur, dynamique, cinéma, anime, calme, epic...)" onkeydown="if(event.key==='Enter') searchFishAudio()" />
+          </div>
+          <div>
+            <select id="fishLangSelect" onchange="searchFishAudio()">
+              <option value="fr" selected>🇫🇷 Français (1 000+ voix)</option>
+              <option value="all">🌍 Toutes langues (FR / EN / Multilingue)</option>
+              <option value="en">🇬🇧 Anglais</option>
+            </select>
+          </div>
+          <div>
+            <button class="btn btn-primary" style="padding:10px 14px;font-size:13.5px;background:#2563eb;" id="fishSearchBtn" onclick="searchFishAudio()">🔍 Rechercher</button>
+          </div>
+        </div>
+        <div class="phrase-chips" style="margin-top:0;">
+          <button class="chip" onclick="quickFishSearch('', 'fr')">🔥 Populaires FR</button>
+          <button class="chip" onclick="quickFishSearch('narrateur', 'fr')">🎬 Narrateurs FR</button>
+          <button class="chip" onclick="quickFishSearch('dynamique', 'fr')">⚡ Dynamiques / TikTok</button>
+          <button class="chip" onclick="quickFishSearch('epic', 'all')">🎥 Épique / Cinéma</button>
+          <button class="chip" onclick="quickFishSearch('story', 'all')">📖 Storytelling</button>
+        </div>
+        <div class="voices-grid" id="fishResultsGrid" style="margin-bottom:0;margin-top:12px;"></div>
+      </div>
+
       <!-- Hidden file picker for upgrading a character card with a real 10s clone sample -->
       <input type="file" id="upgradeCloneInput" accept="audio/*,video/*" class="hidden" onchange="handleUpgradeCloneFile(this)" />
 
@@ -506,6 +540,8 @@
     let selectedVoiceId = localStorage.getItem("vsh_voice_id") || "remy_fr";
     let voiceFilter = "all";
     let upgradeTargetVoiceId = null;
+    let fishLoadedOnce = false;
+    let fishResults = [];
     let activeStyleId = "claude-avatar";
     let scenes = [];
 
@@ -517,7 +553,10 @@
         if (b) b.classList.toggle("active", t === id);
       });
       if (id === "gallery" || id === "tools") loadStatus();
-      if (id === "voices") loadVoices();
+      if (id === "voices") {
+        loadVoices();
+        if (!fishLoadedOnce) searchFishAudio();
+      }
     }
 
     async function init() {
@@ -816,6 +855,102 @@
         body: JSON.stringify({ voiceId }),
       });
       await loadVoices();
+    }
+
+    function quickFishSearch(q, lang) {
+      document.getElementById("fishSearchInput").value = q;
+      document.getElementById("fishLangSelect").value = lang;
+      searchFishAudio();
+    }
+
+    async function searchFishAudio() {
+      const q = document.getElementById("fishSearchInput").value.trim();
+      const lang = document.getElementById("fishLangSelect").value;
+      const btn = document.getElementById("fishSearchBtn");
+      const grid = document.getElementById("fishResultsGrid");
+      btn.disabled = true;
+      btn.textContent = "⏳ Recherche…";
+      grid.innerHTML = `<div style="grid-column:1/-1;color:var(--muted);font-size:13px;">Chargement du catalogue Fish Audio…</div>`;
+      try {
+        const res = await fetch(`/api/fish/search?q=${encodeURIComponent(q)}&lang=${encodeURIComponent(lang)}&limit=12`);
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur Fish Audio");
+        fishLoadedOnce = true;
+        fishResults = data.items || [];
+        document.getElementById("fishTotalBadge").textContent = `${data.total.toLocaleString("fr-FR")} voix trouvées sur Fish Audio`;
+        if (!fishResults.length) {
+          grid.innerHTML = `<div style="grid-column:1/-1;color:var(--muted);font-size:13px;">Aucun résultat avec échantillon audio pour cette recherche.</div>`;
+          return;
+        }
+        const importedIds = new Set(voices.map(v => v.id));
+        grid.innerHTML = fishResults.map((it, idx) => {
+          const already = importedIds.has("fish_" + String(it.id || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24));
+          const tagsStr = (it.tags || []).slice(0, 4).join(" • ");
+          return `
+            <div class="voice-card" style="background:#131620;border-color:#263244;">
+              <div class="voice-head">
+                <div class="voice-emoji">🐟</div>
+                <div>
+                  <div class="voice-name">${it.title.replace(/</g, "&lt;")}</div>
+                  <div class="voice-badge" style="color:#60a5fa;">${(it.languages || []).slice(0, 3).join(", ").toUpperCase()} • ${(it.taskCount || 0).toLocaleString("fr-FR")} util.</div>
+                </div>
+              </div>
+              <div class="voice-desc">${(tagsStr || it.description || "Voix communautaire Fish Audio").replace(/</g, "&lt;")}</div>
+              <div class="voice-actions">
+                <button class="btn btn-secondary btn-sm" onclick="playFishSample(${idx})">🔊 Écouter</button>
+                <button class="btn ${already ? "btn-green" : "btn-purple"} btn-sm" id="fish-imp-${idx}" onclick="importFishVoice(${idx})">${already ? "✓ Importée" : "⬇️ Importer"}</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        grid.innerHTML = `<div style="grid-column:1/-1;color:#f87171;font-size:13px;">Erreur Fish Audio : ${err.message}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔍 Rechercher";
+      }
+    }
+
+    function playFishSample(idx) {
+      const it = fishResults[idx];
+      if (!it || !it.sampleUrl) return;
+      const lbl = document.getElementById("libAudioLabel");
+      const la = document.getElementById("libAudioPlayer");
+      lbl.textContent = `🐟 Aperçu Fish Audio : ${it.title}`;
+      lbl.style.color = "#60a5fa";
+      la.src = it.sampleUrl;
+      la.play().catch(() => {});
+    }
+
+    async function importFishVoice(idx) {
+      const it = fishResults[idx];
+      if (!it) return;
+      const btn = document.getElementById("fish-imp-" + idx);
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ Import…"; }
+      try {
+        const res = await fetch("/api/fish/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fishId: it.id,
+            title: it.title,
+            sampleUrl: it.sampleUrl,
+            emoji: "🐟",
+            desc: (it.tags || []).slice(0, 5).join(" • ") || it.description || "Voix Fish Audio",
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur import Fish Audio");
+        await loadVoices();
+        selectVoice(data.voice.id);
+        if (btn) { btn.className = "btn btn-green btn-sm"; btn.textContent = "✓ Importée"; }
+        const lbl = document.getElementById("libAudioLabel");
+        lbl.textContent = `✅ « ${data.voice.name} » ajoutée à ta bibliothèque ! Clique sur « ▶ Tester » sur sa carte pour tester ta phrase générique.`;
+        lbl.style.color = "#34d399";
+      } catch (err) {
+        alert("Erreur import Fish Audio : " + err.message);
+        if (btn) { btn.disabled = false; btn.textContent = "⬇️ Importer"; }
+      }
     }
 
     function renderStyles() {

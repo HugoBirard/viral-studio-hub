@@ -596,6 +596,36 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
     }
 
+    if (p === "/api/fish/search" && req.method === "GET") {
+      const q = urlObj.searchParams.get("q") || "";
+      const lang = urlObj.searchParams.get("lang") || "fr";
+      const limit = urlObj.searchParams.get("limit") || "18";
+      const rawOut = await runPythonCapture([VOICE_LIB_PY, "fish-search", "--query", q, "--language", lang, "--limit", limit]);
+      const lines = rawOut.split(/\r?\n/).filter(Boolean);
+      return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
+    }
+
+    if (p === "/api/fish/import" && req.method === "POST") {
+      const raw = await readBodyBuffer(req);
+      const body = JSON.parse(raw.toString("utf8"));
+      const rawOut = await runPythonCapture([
+        VOICE_LIB_PY,
+        "fish-import",
+        "--fish-id",
+        String(body.fishId || ""),
+        "--title",
+        String(body.title || "Voix Fish Audio"),
+        "--sample-url",
+        String(body.sampleUrl || ""),
+        "--emoji",
+        String(body.emoji || "🐟"),
+        "--desc",
+        String(body.desc || ""),
+      ]);
+      const lines = rawOut.split(/\r?\n/).filter(Boolean);
+      return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
+    }
+
     if (p === "/api/voices/delete" && req.method === "POST") {
       const raw = await readBodyBuffer(req);
       const { voiceId } = JSON.parse(raw.toString("utf8"));

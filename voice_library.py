@@ -520,6 +520,95 @@ def clone_from_url_upgrade(url: str, voice_id: str, start_s: float = 0.0, durati
         dl_file.unlink(missing_ok=True)
 
 
+def fish_search(query: str = "", language: str = "fr", page_size: int = 18, sort_by: str = "task_count") -> dict[str, Any]:
+    """Query Fish Audio public voice catalog (no API key required)."""
+    import urllib.parse
+    import urllib.request
+
+    params: dict[str, Any] = {
+        "page_size": max(1, min(30, int(page_size))),
+        "sort_by": sort_by or "task_count",
+    }
+    if language and language != "all":
+        params["language"] = language
+    if query and query.strip():
+        params["title"] = query.strip()
+
+    url = "https://api.fish.audio/model?" + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={"User-Agent": "ViralStudioHub/1.0"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        data = json.loads(r.read().decode("utf-8"))
+
+    items: list[dict[str, Any]] = []
+    for it in data.get("items", []):
+        samples = it.get("samples") or []
+        audio_url = None
+        sample_text = ""
+        for s in samples:
+            if s.get("audio"):
+                audio_url = s["audio"]
+                sample_text = s.get("text") or ""
+                break
+        if not audio_url:
+            continue
+        author_obj = it.get("author") or {}
+        items.append(
+            {
+                "id": it.get("_id"),
+                "title": (it.get("title") or "Sans titre").strip(),
+                "description": (it.get("description") or "").strip()[:160],
+                "tags": (it.get("tags") or [])[:6],
+                "languages": it.get("languages") or [],
+                "taskCount": int(it.get("task_count") or 0),
+                "author": author_obj.get("nickname") or "",
+                "sampleUrl": audio_url,
+                "sampleText": sample_text[:140],
+            }
+        )
+    return {"total": int(data.get("total") or len(items)), "items": items}
+
+
+def fish_import(fish_id: str, title: str, sample_url: str, emoji: str = "🐟", desc: str = "") -> dict[str, Any]:
+    """Download a public Fish Audio voice preview sample and register it in local Chatterbox library."""
+    import urllib.request
+
+    if not re.match(r"^https?://", sample_url.strip(), re.IGNORECASE):
+        raise ValueError("URL d'échantillon Fish Audio invalide.")
+
+    tmp_dir = REMOTION_DIR / "_audio_build" / "fish_downloads"
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    safe_fid = re.sub(r"[^a-zA-Z0-9_-]", "", fish_id or "")[:24] or str(int(time.time()))
+    tmp_mp3 = tmp_dir / f"fish_{safe_fid}.mp3"
+
+    req = urllib.request.Request(sample_url.strip(), headers={"User-Agent": "ViralStudioHub/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        tmp_mp3.write_bytes(r.read())
+
+    cid = f"fish_{safe_fid}"
+    dst = VOICES_DIR / f"{cid}.wav"
+    try:
+        clean_voice_sample(tmp_mp3, dst, start_s=0.0, duration_s=14.0)
+    finally:
+        tmp_mp3.unlink(missing_ok=True)
+
+    items = [x for x in load_custom_voices() if x.get("id") != cid]
+    clean_title = title.strip() or "Voix Fish Audio"
+    entry = {
+        "id": cid,
+        "name": f"{clean_title} (Fish Audio)",
+        "emoji": (emoji.strip() or "🐟")[:4],
+        "desc": desc.strip() or "Voix importée depuis la bibliothèque publique Fish Audio (synthèse locale Chatterbox RTX).",
+        "source": "fish_audio",
+        "fishId": fish_id,
+        "exaggeration": 0.56,
+        "cfg_weight": 0.50,
+        "tempo": 1.06,
+    }
+    items.append(entry)
+    save_custom_voices(items)
+    return get_voice(cid)
+
+
 def delete_custom_voice(voice_id: str) -> bool:
     # For builtin characters with an uploaded clone, remove the uploaded clone to revert to stylized preset
     builtin_ids = {v["id"] for v in BUILTIN_VOICES}
@@ -664,6 +753,18 @@ def main() -> None:
     p_url_upg.add_argument("--start", type=float, default=0.0)
     p_url_upg.add_argument("--duration", type=float, default=12.0)
 
+    p_fsearch = sub.add_parser("fish-search")
+    p_fsearch.add_argument("--query", default="")
+    p_fsearch.add_argument("--language", default="fr")
+    p_fsearch.add_argument("--limit", type=int, default=18)
+
+    p_fimp = sub.add_parser("fish-import")
+    p_fimp.add_argument("--fish-id", required=True)
+    p_fimp.add_argument("--title", required=True)
+    p_fimp.add_argument("--sample-url", required=True)
+    p_fimp.add_argument("--emoji", default="🐟")
+    p_fimp.add_argument("--desc", default="")
+
     p_del = sub.add_parser("delete")
     p_del.add_argument("--voice-id", required=True)
 
@@ -686,6 +787,12 @@ def main() -> None:
         print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
     elif args.cmd == "clone-url-upgrade":
         v = clone_from_url_upgrade(args.url, args.voice_id, start_s=args.start, duration_s=args.duration)
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+    elif args.cmd == "fish-search":
+        res = fish_search(query=args.query, language=args.language, page_size=args.limit)
+        print(json.dumps({"ok": True, **res}, ensure_ascii=False))
+    elif args.cmd == "fish-import":
+        v = fish_import(args.fish_id, args.title, args.sample_url, emoji=args.emoji, desc=args.desc)
         print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
     elif args.cmd == "delete":
         removed = delete_custom_voice(args.voice_id)
