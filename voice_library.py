@@ -1,0 +1,559 @@
+"""
+Viral Studio Hub — Bibliothèque de Voix & Personnages (100 % Gratuit & Local).
+
+Combine :
+- Voix neurales françaises instantanées (Edge-TTS)
+- Voix IA expressives + clonage zero-shot sur GPU (Chatterbox Multilingual RTX)
+- Chaînes DSP FFmpeg sur mesure pour styles célèbres (Rick, Morty, Bob, Cinéma, PS2, Mascotte IA, Cyberpunk)
+- Bibliothèque persistante de voix clonées personnalisées (assets/voices/custom_voices.json)
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import imageio_ffmpeg
+
+REMOTION_DIR = Path(__file__).resolve().parent
+_SIBLING_ASSETS = REMOTION_DIR.parent / "studio-video-ia" / "assets"
+ASSETS_DIR = _SIBLING_ASSETS if _SIBLING_ASSETS.exists() else (REMOTION_DIR / "assets")
+VOICES_DIR = ASSETS_DIR / "voices"
+PREVIEW_DIR = REMOTION_DIR / "_audio_build" / "previews"
+CUSTOM_META = VOICES_DIR / "custom_voices.json"
+LEGACY_VOICE_REF = ASSETS_DIR / "voice_ref.wav"
+
+VOICES_DIR.mkdir(parents=True, exist_ok=True)
+PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+
+DEFAULT_TEST_PHRASE = (
+    "Attends une seconde ! Tu vas jamais croire ce qui vient de se passer dans cette histoire complètement folle !"
+)
+
+BUILTIN_VOICES: list[dict[str, Any]] = [
+    # --- NARRATEURS PRO ---
+    {
+        "id": "chatterbox_clone",
+        "name": "Ma Voix Clonée (Chatterbox)",
+        "emoji": "🎙️",
+        "category": "narrator",
+        "badge": "🚀 Chatterbox RTX • Clone",
+        "desc": "Ta propre voix clonée à partir de assets/voice_ref.wav (ou voix Chatterbox par défaut si non enregistrée).",
+        "engine": "chatterbox",
+        "useLegacyRef": True,
+        "exaggeration": 0.56,
+        "cfg_weight": 0.52,
+        "tempo": 1.07,
+    },
+    {
+        "id": "chatterbox_default",
+        "name": "Narrateur Viral (Chatterbox RTX)",
+        "emoji": "🔥",
+        "category": "narrator",
+        "badge": "🚀 Chatterbox RTX • Expressif",
+        "desc": "Voix IA locale expressive sur GPU NVIDIA, intonations naturelles parfaites pour les histoires TikTok.",
+        "engine": "chatterbox",
+        "useLegacyRef": False,
+        "exaggeration": 0.58,
+        "cfg_weight": 0.50,
+        "tempo": 1.07,
+    },
+    {
+        "id": "yves_fr",
+        "name": "Yves (FR • Storyteller Pro)",
+        "emoji": "🇫🇷",
+        "category": "narrator",
+        "badge": "⚡ Instantané • FR",
+        "desc": "Voix masculine française fluide, rythmée et claire — aperçu en moins de 2 secondes.",
+        "engine": "edge",
+        "edgeVoice": "fr-FR-YvesNeural",
+        "edgeRate": "+8%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=85,equalizer=f=3200:t=q:w=1.4:g=2.5",
+    },
+    {
+        "id": "yvette_fr",
+        "name": "Yvette (FR • Claire & Posée)",
+        "emoji": "✨",
+        "category": "narrator",
+        "badge": "⚡ Instantané • FR",
+        "desc": "Voix féminine française nette et chaleureuse, idéale pour anecdotes, psychologie et culture.",
+        "engine": "edge",
+        "edgeVoice": "fr-FR-YvetteNeural",
+        "edgeRate": "+6%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=90,equalizer=f=3500:t=q:w=1.4:g=2.0",
+    },
+    {
+        "id": "gerard_be",
+        "name": "Gérard (BE • Grave & Mystère)",
+        "emoji": "🕵️",
+        "category": "narrator",
+        "badge": "⚡ Instantané • Grave",
+        "desc": "Timbre profond et posé, parfait pour les formats mystères, finance sombre et dossiers secrets.",
+        "engine": "edge",
+        "edgeVoice": "fr-BE-GerardNeural",
+        "edgeRate": "+4%",
+        "edgePitch": "-4Hz",
+        "af": "highpass=f=75,equalizer=f=180:t=q:w=1.2:g=2.5",
+    },
+    {
+        "id": "charline_be",
+        "name": "Charline (BE • Dynamique)",
+        "emoji": "⚡",
+        "category": "narrator",
+        "badge": "⚡ Instantané • Énergie",
+        "desc": "Voix féminine vive et moderne, idéale pour des Shorts rapides et des hooks percutants.",
+        "engine": "edge",
+        "edgeVoice": "fr-BE-CharlineNeural",
+        "edgeRate": "+10%",
+        "edgePitch": "+2Hz",
+        "af": "highpass=f=95,equalizer=f=3600:t=q:w=1.3:g=2.2",
+    },
+    {
+        "id": "fabrice_ch",
+        "name": "Fabrice (CH • Essai Vidéo)",
+        "emoji": "🎬",
+        "category": "narrator",
+        "badge": "⚡ Instantané • Posé",
+        "desc": "Narration fluide et structurée, très efficace pour le style Avatar de Claude ou NateAssets.",
+        "engine": "edge",
+        "edgeVoice": "fr-CH-FabriceNeural",
+        "edgeRate": "+6%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=85,equalizer=f=2800:t=q:w=1.4:g=2.0",
+    },
+    {
+        "id": "antoine_ca",
+        "name": "Antoine (QC • Décontracté)",
+        "emoji": "🍁",
+        "category": "narrator",
+        "badge": "⚡ Instantané • Fun",
+        "desc": "Accent québécois vivant et spontané, super efficace pour l'humour et le format « Dans ma ville ».",
+        "engine": "edge",
+        "edgeVoice": "fr-CA-AntoineNeural",
+        "edgeRate": "+9%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=85,equalizer=f=3000:t=q:w=1.4:g=2.0",
+    },
+    # --- PERSONNAGES & POP CULTURE ---
+    {
+        "id": "char_rick",
+        "name": "Rick (Savant Fou — style Rick & Morty)",
+        "emoji": "🧪",
+        "category": "character",
+        "badge": "🎭 Personnage • Style Rick",
+        "desc": "Voix rapide, sarcastique et légèrement râpeuse façon savant fou. Importe un extrait 10 s de Rick pour un clonage Chatterbox exact !",
+        "engine": "edge",
+        "cloneable": True,
+        "edgeVoice": "fr-FR-YvesNeural",
+        "edgeRate": "+16%",
+        "edgePitch": "-10Hz",
+        "af": (
+            "asetrate=44100*0.93,aresample=44100,atempo=1.10,"
+            "highpass=f=110,equalizer=f=950:t=q:w=1.1:g=4.5,"
+            "equalizer=f=2600:t=q:w=1.3:g=3.5,acompressor=threshold=-20dB:ratio=4:attack=3:release=40:makeup=3"
+        ),
+    },
+    {
+        "id": "char_morty",
+        "name": "Morty (Ado Paniqué — style Rick & Morty)",
+        "emoji": "😰",
+        "category": "character",
+        "badge": "🎭 Personnage • Style Morty",
+        "desc": "Voix aiguë, stressée et pressée façon ado en panique. Importe un extrait 10 s de Morty pour un clonage Chatterbox exact !",
+        "engine": "edge",
+        "cloneable": True,
+        "edgeVoice": "fr-CA-JeanNeural",
+        "edgeRate": "+18%",
+        "edgePitch": "+18Hz",
+        "af": (
+            "asetrate=44100*1.20,aresample=44100,atempo=0.88,"
+            "highpass=f=140,equalizer=f=2200:t=q:w=1.2:g=3.5,"
+            "tremolo=f=6.5:d=0.14"
+        ),
+    },
+    {
+        "id": "char_spongebob",
+        "name": "Bob (Cartoon Hyperactif)",
+        "emoji": "🧽",
+        "category": "character",
+        "badge": "🎭 Personnage • Cartoon",
+        "desc": "Voix ultra-aiguë, joviale et bondissante, parfaite pour les histoires absurdes et memes TikTok.",
+        "engine": "edge",
+        "cloneable": True,
+        "edgeVoice": "fr-BE-GerardNeural",
+        "edgeRate": "+20%",
+        "edgePitch": "+26Hz",
+        "af": (
+            "asetrate=44100*1.32,aresample=44100,atempo=0.82,"
+            "highpass=f=180,equalizer=f=3200:t=q:w=1.1:g=4.0"
+        ),
+    },
+    {
+        "id": "char_trailer",
+        "name": "Voix Cinéma / Bande-Annonce (style Togi)",
+        "emoji": "🎥",
+        "category": "character",
+        "badge": "🎭 Personnage • Épique",
+        "desc": "Timbre ultra-grave de bande-annonce hollywoodienne avec basses profondes et compression radio.",
+        "engine": "edge",
+        "cloneable": True,
+        "edgeVoice": "fr-BE-GerardNeural",
+        "edgeRate": "-2%",
+        "edgePitch": "-16Hz",
+        "af": (
+            "asetrate=44100*0.84,aresample=44100,atempo=1.18,"
+            "equalizer=f=110:t=q:w=1.0:g=6.0,equalizer=f=2800:t=q:w=1.4:g=3.0,"
+            "acompressor=threshold=-22dB:ratio=4.5:attack=5:release=60:makeup=4"
+        ),
+    },
+    {
+        "id": "char_claude",
+        "name": "Mascotte Pixel IA (style Avatar de Claude)",
+        "emoji": "👾",
+        "category": "character",
+        "badge": "🎭 Personnage • IA Cute",
+        "desc": "Voix claire, vive et légèrement plus haute façon petite mascotte IA ultra-sympathique.",
+        "engine": "edge",
+        "cloneable": True,
+        "edgeVoice": "fr-FR-YvesNeural",
+        "edgeRate": "+11%",
+        "edgePitch": "+12Hz",
+        "af": (
+            "asetrate=44100*1.09,aresample=44100,atempo=0.95,"
+            "highpass=f=120,equalizer=f=3600:t=q:w=1.3:g=3.0"
+        ),
+    },
+    {
+        "id": "char_ps2",
+        "name": "Personnage Rétro PS2 (style 3DDamien)",
+        "emoji": "🕹️",
+        "category": "character",
+        "badge": "🎭 Personnage • PS2 2002",
+        "desc": "Grain audio lo-fi console PlayStation 2 (bandpass radio années 2000) pour cinématiques rétro.",
+        "engine": "edge",
+        "cloneable": True,
+        "edgeVoice": "fr-CH-FabriceNeural",
+        "edgeRate": "+4%",
+        "edgePitch": "-4Hz",
+        "af": (
+            "highpass=f=300,lowpass=f=3800,equalizer=f=1400:t=q:w=1.2:g=4.0,"
+            "acompressor=threshold=-18dB:ratio=4:attack=4:release=40:makeup=3"
+        ),
+    },
+    {
+        "id": "char_cyber",
+        "name": "IA Cyberpunk / Robot",
+        "emoji": "🤖",
+        "category": "character",
+        "badge": "🎭 Personnage • Sci-Fi",
+        "desc": "Voix futuriste avec micro-résonance métallique, idéale pour sujets IA, tech ou dystopie.",
+        "engine": "edge",
+        "cloneable": True,
+        "edgeVoice": "fr-FR-YvesNeural",
+        "edgeRate": "+6%",
+        "edgePitch": "-6Hz",
+        "af": (
+            "highpass=f=130,aecho=0.8:0.6:14|24:0.45|0.3,"
+            "equalizer=f=2200:t=q:w=1.2:g=4.5,acompressor=threshold=-18dB:ratio=3.5:attack=3:release=40:makeup=2.5"
+        ),
+    },
+]
+
+_CHATTERBOX_CACHE: Any = None
+
+
+def run_ffmpeg(args: list[str]) -> None:
+    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", *args]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    if res.returncode != 0:
+        raise RuntimeError(f"FFmpeg error:\n{res.stderr[-1200:]}")
+
+
+def load_custom_voices() -> list[dict[str, Any]]:
+    if not CUSTOM_META.exists():
+        return []
+    try:
+        data = json.loads(CUSTOM_META.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return data
+    except Exception:
+        pass
+    return []
+
+
+def save_custom_voices(items: list[dict[str, Any]]) -> None:
+    VOICES_DIR.mkdir(parents=True, exist_ok=True)
+    CUSTOM_META.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def list_all_voices() -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for v in BUILTIN_VOICES:
+        item = dict(v)
+        clone_wav = VOICES_DIR / f"{item['id']}.wav"
+        if item.get("useLegacyRef"):
+            has_clone = LEGACY_VOICE_REF.exists()
+            item["hasCloneSample"] = has_clone
+            item["refWav"] = str(LEGACY_VOICE_REF) if has_clone else None
+        elif clone_wav.exists():
+            item["hasCloneSample"] = True
+            item["refWav"] = str(clone_wav)
+            item["engine"] = "chatterbox"
+            item["badge"] = "🟢 Clone Chatterbox Exact"
+        else:
+            item["hasCloneSample"] = False
+            item["refWav"] = None
+        out.append(item)
+
+    for cv in load_custom_voices():
+        cid = cv.get("id", "")
+        wav_path = VOICES_DIR / f"{cid}.wav"
+        if not cid or not wav_path.exists():
+            continue
+        out.append(
+            {
+                "id": cid,
+                "name": cv.get("name", cid),
+                "emoji": cv.get("emoji", "🎭"),
+                "category": "custom",
+                "badge": "🟢 Ma Bibliothèque • Clone RTX",
+                "desc": cv.get("desc", "Voix clonée personnalisée (Chatterbox RTX 5060)."),
+                "engine": "chatterbox",
+                "cloneable": True,
+                "hasCloneSample": True,
+                "refWav": str(wav_path),
+                "exaggeration": float(cv.get("exaggeration", 0.58)),
+                "cfg_weight": float(cv.get("cfg_weight", 0.50)),
+                "tempo": float(cv.get("tempo", 1.06)),
+            }
+        )
+    return out
+
+
+def get_voice(voice_id: str) -> dict[str, Any]:
+    all_v = list_all_voices()
+    for v in all_v:
+        if v["id"] == voice_id:
+            return v
+    return all_v[0]
+
+
+def clean_voice_sample(src: Path, dst: Path, start_s: float = 0.0, duration_s: float = 12.0) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    args: list[str] = []
+    if start_s > 0:
+        args.extend(["-ss", f"{start_s:.2f}"])
+    args.extend(["-i", str(src)])
+    if duration_s > 0:
+        args.extend(["-t", f"{duration_s:.2f}"])
+    args.extend(
+        [
+            "-af",
+            (
+                "highpass=f=85,lowpass=f=11000,"
+                "silenceremove=start_periods=1:start_duration=0.05:start_threshold=-40dB,"
+                "loudnorm=I=-16:TP=-1.5:LRA=11"
+            ),
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            str(dst),
+        ]
+    )
+    run_ffmpeg(args)
+
+
+def register_custom_voice(name: str, src_file: Path, emoji: str = "🎭", desc: str = "", start_s: float = 0.0, duration_s: float = 12.0) -> dict[str, Any]:
+    slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "voix"
+    cid = f"custom_{slug}_{int(time.time()) % 10000}"
+    dst = VOICES_DIR / f"{cid}.wav"
+    clean_voice_sample(src_file, dst, start_s=start_s, duration_s=duration_s)
+
+    items = load_custom_voices()
+    entry = {
+        "id": cid,
+        "name": name.strip() or "Voix Personnalisée",
+        "emoji": (emoji.strip() or "🎭")[:4],
+        "desc": desc.strip() or "Voix de personnage clonée en local (Chatterbox RTX).",
+        "exaggeration": 0.58,
+        "cfg_weight": 0.50,
+        "tempo": 1.06,
+    }
+    items.append(entry)
+    save_custom_voices(items)
+    return get_voice(cid)
+
+
+def upgrade_builtin_clone(voice_id: str, src_file: Path, start_s: float = 0.0, duration_s: float = 12.0) -> dict[str, Any]:
+    target = LEGACY_VOICE_REF if voice_id == "chatterbox_clone" else (VOICES_DIR / f"{voice_id}.wav")
+    clean_voice_sample(src_file, target, start_s=start_s, duration_s=duration_s)
+    return get_voice(voice_id)
+
+
+def delete_custom_voice(voice_id: str) -> bool:
+    # For builtin characters with an uploaded clone, remove the uploaded clone to revert to stylized preset
+    builtin_ids = {v["id"] for v in BUILTIN_VOICES}
+    if voice_id in builtin_ids:
+        wav_path = LEGACY_VOICE_REF if voice_id == "chatterbox_clone" else (VOICES_DIR / f"{voice_id}.wav")
+        if wav_path.exists():
+            wav_path.unlink(missing_ok=True)
+            return True
+        return False
+
+    items = load_custom_voices()
+    kept = [x for x in items if x.get("id") != voice_id]
+    save_custom_voices(kept)
+    (VOICES_DIR / f"{voice_id}.wav").unlink(missing_ok=True)
+    return len(kept) != len(items)
+
+
+def _get_chatterbox() -> Any:
+    global _CHATTERBOX_CACHE
+    if _CHATTERBOX_CACHE is None:
+        import torch
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        _CHATTERBOX_CACHE = ChatterboxMultilingualTTS.from_pretrained(device=device)
+    return _CHATTERBOX_CACHE
+
+
+async def _edge_tts_to_mp3(text: str, edge_voice: str, rate: str, pitch: str, out_mp3: Path) -> None:
+    import edge_tts
+
+    comm = edge_tts.Communicate(text=text, voice=edge_voice, rate=rate, pitch=pitch)
+    await comm.save(str(out_mp3))
+
+
+def synthesize_to_wav(
+    voice_id: str,
+    text: str,
+    out_wav: Path,
+    tts_model: Any = None,
+    override_exag: float | None = None,
+    override_cfg: float | None = None,
+    override_tempo: float | None = None,
+    fallback_ref_wav: str | None = None,
+) -> Path:
+    """
+    Generate a clean 44.1 kHz mono WAV file for any voice in the library
+    (Edge-TTS + FFmpeg character DSP OR Chatterbox Multilingual RTX).
+    """
+    voice = get_voice(voice_id)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    engine = voice.get("engine", "edge")
+
+    if engine == "chatterbox":
+        import soundfile as sf
+
+        tts = tts_model if tts_model is not None else _get_chatterbox()
+        exag = override_exag if override_exag is not None else float(voice.get("exaggeration", 0.56))
+        cfg = override_cfg if override_cfg is not None else float(voice.get("cfg_weight", 0.52))
+        tempo = override_tempo if override_tempo is not None else float(voice.get("tempo", 1.06))
+
+        kwargs: dict[str, Any] = {"language_id": "fr", "exaggeration": exag, "cfg_weight": cfg}
+        ref = voice.get("refWav") or fallback_ref_wav
+        if ref and Path(ref).exists():
+            kwargs["audio_prompt_path"] = str(ref)
+
+        raw_w = out_wav.with_suffix(".raw.wav")
+        wav_t = tts.generate(text, **kwargs)
+        sf.write(str(raw_w), wav_t.squeeze().cpu().numpy(), tts.sr)
+
+        af = (
+            "silenceremove=start_periods=1:start_duration=0.04:start_threshold=-38dB,"
+            "areverse,"
+            "silenceremove=start_periods=1:start_duration=0.04:start_threshold=-38dB,"
+            "areverse,"
+            f"atempo={tempo:.2f},loudnorm=I=-16:TP=-1.5:LRA=11"
+        )
+        run_ffmpeg(["-i", str(raw_w), "-af", af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)])
+        raw_w.unlink(missing_ok=True)
+        return out_wav
+
+    # Edge-TTS + optional character DSP chain
+    tmp_mp3 = out_wav.with_suffix(".edge.mp3")
+    asyncio.run(
+        _edge_tts_to_mp3(
+            text=text,
+            edge_voice=voice.get("edgeVoice", "fr-FR-YvesNeural"),
+            rate=voice.get("edgeRate", "+6%"),
+            pitch=voice.get("edgePitch", "+0Hz"),
+            out_mp3=tmp_mp3,
+        )
+    )
+    base_af = voice.get("af", "")
+    trim = (
+        "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-40dB,"
+        "areverse,"
+        "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-40dB,"
+        "areverse"
+    )
+    full_af = f"{trim},{base_af},loudnorm=I=-16:TP=-1.5:LRA=11" if base_af else f"{trim},loudnorm=I=-16:TP=-1.5:LRA=11"
+    run_ffmpeg(["-i", str(tmp_mp3), "-af", full_af, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", str(out_wav)])
+    tmp_mp3.unlink(missing_ok=True)
+    return out_wav
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Viral Studio Hub — Bibliothèque de Voix & Testeur")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("list")
+
+    p_prev = sub.add_parser("preview")
+    p_prev.add_argument("--voice-id", required=True)
+    p_prev.add_argument("--text", default=DEFAULT_TEST_PHRASE)
+    p_prev.add_argument("--out", required=True)
+
+    p_add = sub.add_parser("add-custom")
+    p_add.add_argument("--name", required=True)
+    p_add.add_argument("--file", required=True)
+    p_add.add_argument("--emoji", default="🎭")
+    p_add.add_argument("--desc", default="")
+    p_add.add_argument("--start", type=float, default=0.0)
+    p_add.add_argument("--duration", type=float, default=12.0)
+
+    p_upg = sub.add_parser("upgrade-clone")
+    p_upg.add_argument("--voice-id", required=True)
+    p_upg.add_argument("--file", required=True)
+    p_upg.add_argument("--start", type=float, default=0.0)
+    p_upg.add_argument("--duration", type=float, default=12.0)
+
+    p_del = sub.add_parser("delete")
+    p_del.add_argument("--voice-id", required=True)
+
+    args = parser.parse_args()
+    if args.cmd == "list":
+        print(json.dumps({"voices": list_all_voices(), "defaultPhrase": DEFAULT_TEST_PHRASE}, ensure_ascii=False))
+    elif args.cmd == "preview":
+        t0 = time.time()
+        out_p = Path(args.out).resolve()
+        synthesize_to_wav(args.voice_id, args.text, out_p)
+        print(json.dumps({"ok": True, "out": str(out_p), "elapsedSec": round(time.time() - t0, 2)}, ensure_ascii=False))
+    elif args.cmd == "add-custom":
+        v = register_custom_voice(args.name, Path(args.file), emoji=args.emoji, desc=args.desc, start_s=args.start, duration_s=args.duration)
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+    elif args.cmd == "upgrade-clone":
+        v = upgrade_builtin_clone(args.voice_id, Path(args.file), start_s=args.start, duration_s=args.duration)
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+    elif args.cmd == "delete":
+        removed = delete_custom_voice(args.voice_id)
+        print(json.dumps({"ok": removed}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

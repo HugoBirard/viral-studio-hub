@@ -151,11 +151,14 @@ def generate_minimal_ui_bed(out_wav: Path, total_duration: float, scene_starts: 
 
 
 def main(ep_json_path: Path) -> None:
-    import torch
-    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
     from faster_whisper import WhisperModel
+    import voice_library
 
     ep = json.loads(ep_json_path.read_text(encoding="utf-8"))
+    voice_id = ep.get("voiceId") or "chatterbox_clone"
+    voice_cfg = voice_library.get_voice(voice_id)
+    engine = voice_cfg.get("engine", "chatterbox")
+
     work = REMOTION_DIR / "_audio_build"
     work.mkdir(parents=True, exist_ok=True)
     pub_audio = REMOTION_DIR / "public" / "audio"
@@ -163,12 +166,20 @@ def main(ep_json_path: Path) -> None:
     data_dir = REMOTION_DIR / "src" / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"[1/4] Chargement Chatterbox Multilingual ({device.upper()}) + Faster-Whisper...")
-    tts = ChatterboxMultilingualTTS.from_pretrained(device=device)
+    tts = None
+    if engine == "chatterbox":
+        import torch
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        print(f"[1/4] Voix : {voice_cfg['name']} — Chargement Chatterbox ({device.upper()}) + Faster-Whisper...")
+        tts = ChatterboxMultilingualTTS.from_pretrained(device=device)
+    else:
+        print(f"[1/4] Voix : {voice_cfg['name']} (Moteur rapide + DSP) — Chargement Faster-Whisper...")
+
     whisper = WhisperModel("small", device="cpu", compute_type="int8")
 
-    ref_wav_str = str(VOICE_REF) if VOICE_REF.exists() else None
+    ref_wav_str = voice_cfg.get("refWav") or (str(VOICE_REF) if (voice_cfg.get("useLegacyRef") and VOICE_REF.exists()) else None)
     banned = ("amara.org", "sous-titr", "soustitr", "merci d'avoir regardé")
 
     scene_wavs: list[Path] = []
@@ -177,7 +188,7 @@ def main(ep_json_path: Path) -> None:
     scene_starts: list[float] = []
     cursor = 0.0
 
-    print(f"[2/4] Synthese vocale pour {len(ep['scenes'])} scenes...")
+    print(f"[2/4] Synthese vocale ({voice_cfg['name']}) pour {len(ep['scenes'])} scenes...")
     for i, sc in enumerate(ep["scenes"]):
         sid = sc["id"]
         phrases = split_phrases(sc["text"])
@@ -186,43 +197,29 @@ def main(ep_json_path: Path) -> None:
         local_c = 0.0
 
         for pi, ph in enumerate(phrases):
-            raw_w = work / f"{sid}_p{pi}_raw.wav"
             pre_w = work / f"{sid}_p{pi}_pre.wav"
             seg_w = work / f"{sid}_p{pi}.wav"
 
             exp_n = max(2, len(ph.split()))
-            spoken = tts_fix(ph)
+            spoken = tts_fix(ph) if engine == "chatterbox" else ph
             exag, cfg, tempo = phrase_params(ph)
             pw: list[dict[str, Any]] = []
 
-            for attempt in range(3):
-                kwargs: dict[str, Any] = {"language_id": "fr", "exaggeration": exag, "cfg_weight": cfg}
-                if ref_wav_str:
-                    kwargs["audio_prompt_path"] = ref_wav_str
-                wav_t = tts.generate(spoken, **kwargs)
-                sf.write(str(raw_w), wav_t.squeeze().cpu().numpy(), tts.sr)
-                if i == 0 and pi == 0 and ref_wav_str is None:
-                    ref_wav_str = str(raw_w)
-
-                run_ffmpeg(
-                    [
-                        "-i",
-                        str(raw_w),
-                        "-af",
-                        (
-                            "silenceremove=start_periods=1:start_duration=0.04:start_threshold=-38dB,"
-                            "areverse,"
-                            "silenceremove=start_periods=1:start_duration=0.04:start_threshold=-38dB,"
-                            "areverse,"
-                            f"atempo={tempo:.2f}"
-                        ),
-                        "-ar",
-                        "44100",
-                        "-ac",
-                        "1",
-                        str(pre_w),
-                    ]
+            max_attempts = 3 if engine == "chatterbox" else 2
+            for attempt in range(max_attempts):
+                voice_library.synthesize_to_wav(
+                    voice_id=voice_id,
+                    text=spoken,
+                    out_wav=pre_w,
+                    tts_model=tts,
+                    override_exag=exag if engine == "chatterbox" else None,
+                    override_cfg=cfg if engine == "chatterbox" else None,
+                    override_tempo=tempo if engine == "chatterbox" else None,
+                    fallback_ref_wav=ref_wav_str,
                 )
+                if engine == "chatterbox" and i == 0 and pi == 0 and ref_wav_str is None:
+                    ref_wav_str = str(pre_w)
+
                 w16, _ = librosa.load(str(pre_w), sr=16000, mono=True)
                 segs, _ = whisper.transcribe(
                     w16.astype(np.float32),
@@ -246,7 +243,7 @@ def main(ep_json_path: Path) -> None:
                                 break
                             pw.append({"text": wt, "start": float(w.start), "end": max(float(w.end), float(w.start) + 0.06)})
 
-                if max(1, int(exp_n * 0.65)) <= len(pw) <= int(exp_n * 1.40) + 4:
+                if engine != "chatterbox" or max(1, int(exp_n * 0.65)) <= len(pw) <= int(exp_n * 1.40) + 4:
                     break
                 print(f"      (retry {sid}_p{pi} #{attempt + 2}: {len(pw)}/{exp_n} mots)")
 

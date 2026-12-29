@@ -17,6 +17,7 @@
       --accent: #d97757;
       --accent-2: #10b981;
       --danger: #ef4444;
+      --purple: #a855f7;
     }
     * { box-sizing: border-box; }
     body {
@@ -30,26 +31,28 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding: 18px 28px;
-      background: rgba(23, 23, 28, 0.92);
+      padding: 16px 26px;
+      background: rgba(23, 23, 28, 0.94);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
       z-index: 20;
       backdrop-filter: blur(12px);
+      gap: 12px;
+      flex-wrap: wrap;
     }
-    .logo { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 20px; }
-    .logo-dot { width: 14px; height: 14px; border-radius: 4px; background: var(--accent); box-shadow: 0 0 16px var(--accent); }
-    .tabs { display: flex; gap: 8px; }
+    .logo { display: flex; align-items: center; gap: 11px; font-weight: 800; font-size: 19px; }
+    .logo img { width: 30px; height: 30px; border-radius: 7px; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
     .tab-btn {
       background: transparent;
       color: var(--muted);
       border: 1px solid transparent;
-      padding: 9px 18px;
+      padding: 9px 15px;
       border-radius: 10px;
       font-weight: 700;
       cursor: pointer;
-      font-size: 14px;
+      font-size: 13.5px;
       transition: all 0.15s;
     }
     .tab-btn.active { background: var(--panel-2); color: var(--text); border-color: var(--border); }
@@ -63,24 +66,24 @@
       font-size: 12px;
       font-weight: 700;
     }
-    main { max-width: 1320px; margin: 0 auto; padding: 26px; }
-    .section-title { font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 800; margin: 0 0 14px; }
-    .styles-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 26px; }
+    main { max-width: 1340px; margin: 0 auto; padding: 24px; }
+    .section-title { font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 800; margin: 0 0 14px; }
+    .styles-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 14px; margin-bottom: 24px; }
     .style-card {
       background: var(--panel);
       border: 2px solid var(--border);
       border-radius: 16px;
-      padding: 18px;
+      padding: 16px;
       cursor: pointer;
       transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
     .style-card:hover { transform: translateY(-2px); border-color: #4b4b5c; }
     .style-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 12px 28px rgba(217,119,87,0.18); }
-    .style-swatch { height: 8px; border-radius: 99px; margin-bottom: 4px; }
-    .style-name { font-weight: 800; font-size: 16px; }
+    .style-swatch { height: 7px; border-radius: 99px; margin-bottom: 4px; }
+    .style-name { font-weight: 800; font-size: 15.5px; }
     .style-tag { font-size: 11px; font-weight: 700; color: var(--accent); }
     .style-desc { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
 
@@ -100,7 +103,7 @@
       font-family: inherit;
       font-size: 13.5px;
     }
-    textarea { resize: vertical; min-height: 68px; }
+    textarea { resize: vertical; min-height: 66px; }
     .scene-box {
       background: var(--panel-2);
       border: 1px solid var(--border);
@@ -113,21 +116,96 @@
     .btn {
       border: none;
       border-radius: 10px;
-      padding: 10px 16px;
+      padding: 9px 15px;
       font-weight: 700;
-      font-size: 13.5px;
+      font-size: 13px;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      transition: opacity 0.15s, transform 0.1s;
+      gap: 7px;
+      transition: opacity 0.15s, transform 0.1s, border-color 0.15s;
     }
     .btn:hover { opacity: 0.92; }
     .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-primary { background: var(--accent); color: #fff; font-size: 15px; padding: 13px 22px; width: 100%; justify-content: center; }
     .btn-secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
     .btn-green { background: var(--accent-2); color: #052016; }
+    .btn-purple { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.4); }
     .btn-danger { background: rgba(239,68,68,0.16); color: #f87171; padding: 6px 10px; font-size: 12px; }
+    .btn-sm { padding: 7px 11px; font-size: 12px; }
+
+    .voice-bar {
+      background: linear-gradient(135deg, rgba(217,119,87,0.10), rgba(16,185,129,0.08));
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 16px;
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+    .voice-bar > .grow { flex: 1; min-width: 240px; }
+
+    /* Voice Library */
+    .tester-panel {
+      background: linear-gradient(135deg, #191923, #151a1e);
+      border: 1px solid #35374a;
+      border-radius: 18px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .phrase-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 12px; }
+    .chip {
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .chip:hover { color: var(--text); border-color: var(--accent); }
+    .filter-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .pill {
+      background: var(--panel);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 99px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .voices-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(295px, 1fr)); gap: 14px; margin-bottom: 26px; }
+    .voice-card {
+      background: var(--panel);
+      border: 2px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 0.15s, transform 0.15s;
+    }
+    .voice-card:hover { border-color: #46485a; transform: translateY(-1px); }
+    .voice-card.active-voice { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2), 0 10px 26px rgba(16, 185, 129, 0.14); }
+    .voice-head { display: flex; align-items: center; gap: 11px; }
+    .voice-emoji {
+      width: 42px; height: 42px; border-radius: 12px;
+      background: var(--panel-2); border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0;
+    }
+    .voice-name { font-weight: 800; font-size: 14.5px; line-height: 1.25; }
+    .voice-badge { font-size: 11px; font-weight: 700; color: #34d399; margin-top: 2px; }
+    .voice-badge.char { color: #d8b4fe; }
+    .voice-badge.rtx { color: #f59e0b; }
+    .voice-desc { font-size: 12.5px; color: var(--muted); line-height: 1.45; flex: 1; }
+    .voice-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
     .progress-wrap { background: var(--panel-2); border-radius: 99px; height: 12px; overflow: hidden; margin: 14px 0 8px; border: 1px solid var(--border); }
     .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #f59e0b); transition: width 0.25s; }
@@ -151,18 +229,25 @@
     .hidden { display: none !important; }
     .toggle-row { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
     .toggle-row input { width: auto; }
+    .player-strip {
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+      background: rgba(14, 14, 17, 0.72); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px 14px;
+    }
+    .player-strip audio { flex: 1; min-width: 240px; height: 38px; }
   </style>
 </head>
 <body>
   <header>
     <div class="logo">
-      <div class="logo-dot"></div>
+      <img src="/app-icon.png" alt="Viral Studio Hub" />
       <span>Viral Studio Hub</span>
     </div>
     <nav class="tabs">
-      <button class="tab-btn active" onclick="switchTab('create')">✨ Créer une vidéo</button>
-      <button class="tab-btn" onclick="switchTab('gallery')">🎬 Mes vidéos (<span id="vidCount">0</span>)</button>
-      <button class="tab-btn" onclick="switchTab('tools')">🛠️ Voix IA & Outils Locaux</button>
+      <button class="tab-btn active" id="nav-create" onclick="switchTab('create')">✨ Créer une vidéo</button>
+      <button class="tab-btn" id="nav-voices" onclick="switchTab('voices')">🎙️ Voix & Personnages (<span id="voiceCount">0</span>)</button>
+      <button class="tab-btn" id="nav-gallery" onclick="switchTab('gallery')">🎬 Mes vidéos (<span id="vidCount">0</span>)</button>
+      <button class="tab-btn" id="nav-tools" onclick="switchTab('tools')">🛠️ Outils Locaux</button>
     </nav>
     <div class="badge-free">100 % GRATUIT • RTX 5060 • 60 FPS</div>
   </header>
@@ -176,7 +261,23 @@
       <div class="workspace">
         <!-- LEFT: EDITOR -->
         <div class="panel">
-          <p class="section-title">2. Personnalise ta vidéo & tes scènes</p>
+          <p class="section-title">2. Personnalise ta vidéo, ta voix & tes scènes</p>
+
+          <div class="voice-bar">
+            <div class="grow">
+              <label>🎙️ Voix-off utilisée pour cette vidéo (narrateurs, Rick & Morty, personnages clonés…)</label>
+              <select id="epVoiceSelect" onchange="selectVoice(this.value)"></select>
+            </div>
+            <button class="btn btn-green" id="quickTestBtn" onclick="previewVoice(selectedVoiceId, null, 'quickTestBtn')">▶ Tester cette voix</button>
+            <button class="btn btn-secondary" onclick="switchTab('voices')">🎭 Bibliothèque complète</button>
+          </div>
+          <div id="quickAudioWrap" class="hidden" style="margin-bottom:14px;">
+            <div class="player-strip">
+              <span id="quickAudioLabel" style="font-size:12.5px;font-weight:700;color:#34d399;">Aperçu</span>
+              <audio id="quickAudioPlayer" controls></audio>
+            </div>
+          </div>
+
           <div class="row">
             <div>
               <label>Nom de ta chaîne / marque</label>
@@ -222,7 +323,7 @@
         </div>
 
         <!-- RIGHT: RENDER & PREVIEW -->
-        <div class="panel" style="position:sticky;top:92px;">
+        <div class="panel" style="position:sticky;top:88px;">
           <p class="section-title">3. Génération 60 fps & Aperçu</p>
           <button class="btn btn-primary" id="renderBtn" onclick="startRender()">🚀 Générer Voix + Vidéo 60 FPS</button>
           <div class="progress-wrap"><div class="progress-bar" id="progBar"></div></div>
@@ -236,7 +337,7 @@
           </div>
 
           <p class="section-title" style="margin-top:14px;">Logs temps réel</p>
-          <div class="log-box" id="logBox">Sélectionne un style à gauche puis clique sur « Générer Voix + Vidéo 60 FPS ».</div>
+          <div class="log-box" id="logBox">Sélectionne un style + une voix à gauche puis clique sur « Générer Voix + Vidéo 60 FPS ».</div>
 
           <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;">
             <button class="btn btn-secondary" onclick="launchTool('remotion_studio')">🎛️ Remotion Studio Live</button>
@@ -246,7 +347,67 @@
       </div>
     </section>
 
-    <!-- TAB 2: GALLERY -->
+    <!-- TAB 2: VOICES & CHARACTER LIBRARY -->
+    <section id="tab-voices" class="hidden">
+      <div class="tester-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px;">
+          <p class="section-title" style="margin:0;">🎧 Banc de test vocal (phrase générique éditable)</p>
+          <span style="font-size:12.5px;color:#34d399;font-weight:700;">Voix active : <span id="activeVoiceBadge">—</span></span>
+        </div>
+        <textarea id="testPhraseInput" rows="2" placeholder="Écris une phrase générique pour tester toutes les voix...">Attends une seconde ! Tu vas jamais croire ce qui vient de se passer dans cette histoire complètement folle !</textarea>
+        <div class="phrase-chips">
+          <button class="chip" onclick="setTestPhrase('Attends une seconde ! Tu vas jamais croire ce qui vient de se passer dans cette histoire complètement folle !')">🔥 Hook TikTok viral</button>
+          <button class="chip" onclick="setTestPhrase('Morty ! Écoute-moi bien Morty, on a exactement trente secondes avant que tout l’univers n’explose !')">🧪 Réplique style Rick & Morty</button>
+          <button class="chip" onclick="setTestPhrase('En mille neuf cent quatre-vingt-sept, une erreur minuscule a coûté vingt et un millions de dollars à American Airlines.')">🎬 Narration Histoire Vraie</button>
+          <button class="chip" onclick="setTestPhrase('Dans ma ville, si tu parles trop fort dans le bus, tu es téléporté directement à la fin de la ligne !')">🏙️ Format In My City</button>
+        </div>
+        <div class="player-strip">
+          <span id="libAudioLabel" style="font-size:13px;font-weight:700;color:var(--muted);">Clique sur « ▶ Tester » sur n'importe quelle voix ci-dessous</span>
+          <audio id="libAudioPlayer" controls></audio>
+        </div>
+      </div>
+
+      <div class="filter-pills">
+        <button class="pill active" id="flt-all" onclick="setVoiceFilter('all')">Toutes (<span id="cnt-all">0</span>)</button>
+        <button class="pill" id="flt-character" onclick="setVoiceFilter('character')">🎭 Personnages & Pop Culture (Rick, Morty, Cinéma, PS2…)</button>
+        <button class="pill" id="flt-narrator" onclick="setVoiceFilter('narrator')">🎙️ Narrateurs Pro (FR / BE / CH / QC / RTX)</button>
+        <button class="pill" id="flt-custom" onclick="setVoiceFilter('custom')">⭐ Ma Bibliothèque Clonée (<span id="cnt-custom">0</span>)</button>
+      </div>
+
+      <div class="voices-grid" id="voicesGrid"></div>
+
+      <!-- Hidden file picker for upgrading a character card with a real 10s clone sample -->
+      <input type="file" id="upgradeCloneInput" accept="audio/*,video/*" class="hidden" onchange="handleUpgradeCloneFile(this)" />
+
+      <!-- ADD CUSTOM CHARACTER VOICE -->
+      <div class="panel">
+        <p class="section-title">➕ Ajouter une nouvelle voix célèbre ou personnelle à ma bibliothèque (Clonage Chatterbox RTX)</p>
+        <p style="font-size:13px;color:var(--muted);line-height:1.5;margin-top:0;">
+          Importe un extrait audio ou vidéo propre de <strong>6 à 15 secondes</strong> (par exemple un passage de <em>Rick</em>, <em>Morty</em>, un personnage d’animé, un narrateur ou ta propre voix). FFmpeg le nettoie automatiquement en 24 kHz mono et <strong>Chatterbox RTX 5060</strong> la clone en 100 % local et gratuit !
+        </p>
+        <div class="row">
+          <div>
+            <label>Nom de la voix / du personnage</label>
+            <input id="customVoiceName" placeholder="Ex : Rick Sanchez VF, Morty VF, Luffy..." />
+          </div>
+          <div>
+            <label>Icône (emoji)</label>
+            <input id="customVoiceEmoji" value="🧪" maxlength="4" />
+          </div>
+          <div>
+            <label>Description courte (optionnel)</label>
+            <input id="customVoiceDesc" placeholder="Ex : Voix sarcastique pour vidéos sci-fi" />
+          </div>
+        </div>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+          <input type="file" id="customVoiceFile" accept="audio/*,video/*" style="max-width:420px;" />
+          <button class="btn btn-green" id="addCustomBtn" onclick="addCustomVoice()">➕ Ajouter & Cloner dans ma bibliothèque</button>
+          <button class="btn btn-secondary" onclick="launchTool('voice_mic')">🎤 Enregistrer ma propre voix au micro (10 s)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: GALLERY -->
     <section id="tab-gallery" class="hidden">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
         <p class="section-title" style="margin:0;">Toutes tes vidéos générées (Documents\Creations-Antigravity\Videos)</p>
@@ -255,27 +416,24 @@
       <div class="gallery-grid" id="galleryGrid"></div>
     </section>
 
-    <!-- TAB 3: TOOLS & VOICE -->
+    <!-- TAB 4: LOCAL TOOLS -->
     <section id="tab-tools" class="hidden">
       <div class="tools-grid">
         <div class="panel">
-          <p class="section-title">🎙️ Clonage Vocal Chatterbox (RTX 5060)</p>
+          <p class="section-title">🎙️ Clonage rapide « Ma Voix » (assets/voice_ref.wav)</p>
           <p style="font-size:13px;color:var(--muted);line-height:1.5;">
-            Statut de ta voix personnalisée : <strong id="voiceStatus" style="color:var(--text);">Vérification...</strong>
+            Statut : <strong id="voiceStatus" style="color:var(--text);">Vérification...</strong>
           </p>
           <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px;">
             <button class="btn btn-green" onclick="launchTool('voice_mic')">🎤 Enregistrer 10 s au micro Windows</button>
-            <label style="margin-top:8px;">Ou importer un fichier audio/vidéo (10 s propres, .mp3 / .wav / .mp4) :</label>
-            <input type="file" id="voiceFile" accept="audio/*,video/*" />
-            <button class="btn btn-secondary" onclick="uploadVoice()">⬆️ Cloner cette voix dans Chatterbox</button>
-            <audio id="voiceTestAudio" controls style="width:100%;margin-top:6px;" class="hidden"></audio>
+            <button class="btn btn-secondary" onclick="switchTab('voices')">🎭 Ouvrir la Bibliothèque de Voix & Personnages</button>
           </div>
         </div>
 
         <div class="panel">
           <p class="section-title">🎥 Studios IA Locaux (Open Higgsfield + WanGP)</p>
           <p style="font-size:13px;color:var(--muted);line-height:1.5;">
-            Lance les outils open source du Reel de @johan.agentic directement sur ta RTX 5060 (8 Go VRAM) pour générer des clips 3D PS2, Pixar ou Lip-Sync gratuits :
+            Lance les outils open source directement sur ta RTX 5060 (8 Go VRAM) pour générer des clips 3D PS2, Pixar ou Lip-Sync gratuits :
           </p>
           <div style="display:flex;flex-direction:column;gap:10px;margin-top:14px;">
             <button class="btn btn-secondary" onclick="launchTool('open_higgsfield')">⚡ Lancer / Installer Open Higgsfield (v2.1.0)</button>
@@ -303,26 +461,237 @@
     };
 
     let presets = [];
+    let voices = [];
+    let selectedVoiceId = localStorage.getItem("vsh_voice_id") || "yves_fr";
+    let voiceFilter = "all";
+    let upgradeTargetVoiceId = null;
     let activeStyleId = "claude-avatar";
     let scenes = [];
 
     function switchTab(id) {
       document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
       document.getElementById("tab-" + id).classList.remove("hidden");
-      document.querySelectorAll(".tab-btn").forEach((b, idx) => {
-        b.classList.toggle("active", (idx === 0 && id === "create") || (idx === 1 && id === "gallery") || (idx === 2 && id === "tools"));
+      ["create", "voices", "gallery", "tools"].forEach(t => {
+        const b = document.getElementById("nav-" + t);
+        if (b) b.classList.toggle("active", t === id);
       });
       if (id === "gallery" || id === "tools") loadStatus();
+      if (id === "voices") loadVoices();
     }
 
     async function init() {
-      const res = await fetch("/api/presets");
-      const data = await res.json();
+      const [pRes] = await Promise.all([fetch("/api/presets"), loadVoices()]);
+      const data = await pRes.json();
       presets = data.presets;
       renderStyles();
       selectPreset(presets[0].styleId);
       await loadStatus();
       connectSSE();
+    }
+
+    async function loadVoices() {
+      const res = await fetch("/api/voices");
+      const data = await res.json();
+      voices = data.voices || [];
+      if (!voices.some(v => v.id === selectedVoiceId) && voices.length) {
+        selectedVoiceId = voices[0].id;
+      }
+      document.getElementById("voiceCount").textContent = voices.length;
+      document.getElementById("cnt-all").textContent = voices.length;
+      document.getElementById("cnt-custom").textContent = voices.filter(v => v.category === "custom").length;
+      renderVoiceSelect();
+      renderVoicesGrid();
+    }
+
+    function selectVoice(voiceId) {
+      selectedVoiceId = voiceId;
+      localStorage.setItem("vsh_voice_id", voiceId);
+      const sel = document.getElementById("epVoiceSelect");
+      if (sel) sel.value = voiceId;
+      const v = voices.find(x => x.id === voiceId);
+      const badge = document.getElementById("activeVoiceBadge");
+      if (badge && v) badge.textContent = `${v.emoji} ${v.name}`;
+      renderVoicesGrid();
+    }
+
+    function renderVoiceSelect() {
+      const sel = document.getElementById("epVoiceSelect");
+      if (!sel) return;
+      const groups = [
+        ["🎭 Personnages & Pop Culture", voices.filter(v => v.category === "character")],
+        ["⭐ Ma Bibliothèque Clonée", voices.filter(v => v.category === "custom")],
+        ["🎙️ Narrateurs Pro", voices.filter(v => v.category === "narrator")],
+      ];
+      sel.innerHTML = groups
+        .filter(([, arr]) => arr.length > 0)
+        .map(([label, arr]) => `
+          <optgroup label="${label}">
+            ${arr.map(v => `<option value="${v.id}" ${v.id === selectedVoiceId ? "selected" : ""}>${v.emoji} ${v.name} — ${v.badge}</option>`).join("")}
+          </optgroup>
+        `).join("");
+      const active = voices.find(v => v.id === selectedVoiceId);
+      if (active) document.getElementById("activeVoiceBadge").textContent = `${active.emoji} ${active.name}`;
+    }
+
+    function setVoiceFilter(f) {
+      voiceFilter = f;
+      ["all", "character", "narrator", "custom"].forEach(k => {
+        const el = document.getElementById("flt-" + k);
+        if (el) el.classList.toggle("active", k === f);
+      });
+      renderVoicesGrid();
+    }
+
+    function setTestPhrase(txt) {
+      document.getElementById("testPhraseInput").value = txt;
+    }
+
+    function renderVoicesGrid() {
+      const grid = document.getElementById("voicesGrid");
+      if (!grid) return;
+      const filtered = voiceFilter === "all" ? voices : voices.filter(v => v.category === voiceFilter);
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="panel" style="grid-column:1/-1;color:var(--muted);text-align:center;">Aucune voix dans cette catégorie pour l'instant. Ajoute un extrait audio ci-dessous pour cloner ton premier personnage !</div>`;
+        return;
+      }
+      grid.innerHTML = filtered.map(v => {
+        const isActive = v.id === selectedVoiceId;
+        const badgeCls = v.hasCloneSample ? "" : v.category === "character" ? "char" : v.engine === "chatterbox" ? "rtx" : "";
+        const canUpgrade = v.cloneable && v.category !== "custom";
+        const canDelete = v.category === "custom" || (v.cloneable && v.hasCloneSample);
+        return `
+          <div class="voice-card ${isActive ? "active-voice" : ""}">
+            <div class="voice-head">
+              <div class="voice-emoji">${v.emoji || "🎙️"}</div>
+              <div>
+                <div class="voice-name">${v.name}</div>
+                <div class="voice-badge ${badgeCls}">${v.badge}</div>
+              </div>
+            </div>
+            <div class="voice-desc">${v.desc || ""}</div>
+            <div class="voice-actions">
+              <button class="btn btn-secondary btn-sm" id="test-btn-${v.id}" onclick="previewVoice('${v.id}', null, 'test-btn-${v.id}')">▶ Tester</button>
+              <button class="btn ${isActive ? "btn-green" : "btn-secondary"} btn-sm" onclick="selectVoice('${v.id}')">${isActive ? "✓ Active" : "✓ Utiliser"}</button>
+              ${canUpgrade ? `<button class="btn btn-purple btn-sm" onclick="triggerUpgradeClone('${v.id}')">🎙️ ${v.hasCloneSample ? "Changer extrait" : "Cloner 10 s"}</button>` : ""}
+              ${canDelete ? `<button class="btn btn-danger btn-sm" onclick="deleteVoice('${v.id}')">${v.category === "custom" ? "Suppr." : "↺ Style"}</button>` : ""}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function previewVoice(voiceId, customText, btnId) {
+      const btn = btnId ? document.getElementById(btnId) : null;
+      const oldLabel = btn ? btn.textContent : "";
+      const v = voices.find(x => x.id === voiceId);
+      const text = (customText ?? document.getElementById("testPhraseInput")?.value ?? "").trim();
+
+      if (btn) { btn.disabled = true; btn.textContent = v?.engine === "chatterbox" ? "⏳ RTX…" : "⏳ …"; }
+      const libLbl = document.getElementById("libAudioLabel");
+      if (libLbl) libLbl.textContent = `⏳ Génération de l'aperçu : ${v ? v.emoji + " " + v.name : voiceId}…`;
+
+      try {
+        const res = await fetch("/api/voices/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voiceId, text }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur synthèse");
+
+        const url = data.audioUrl + "?t=" + Date.now();
+        const labelText = `${v ? v.emoji + " " + v.name : voiceId} (${data.elapsedSec} s)`;
+
+        const inCreate = !document.getElementById("tab-create").classList.contains("hidden");
+        if (inCreate) {
+          document.getElementById("quickAudioWrap").classList.remove("hidden");
+          document.getElementById("quickAudioLabel").textContent = "🔊 " + labelText;
+          const qa = document.getElementById("quickAudioPlayer");
+          qa.src = url;
+          qa.play().catch(() => {});
+        } else {
+          libLbl.textContent = "🔊 " + labelText;
+          libLbl.style.color = "#34d399";
+          const la = document.getElementById("libAudioPlayer");
+          la.src = url;
+          la.play().catch(() => {});
+        }
+      } catch (err) {
+        alert("Erreur lors du test vocal : " + err.message);
+        if (libLbl) libLbl.textContent = "❌ " + err.message;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = oldLabel; }
+      }
+    }
+
+    function triggerUpgradeClone(voiceId) {
+      upgradeTargetVoiceId = voiceId;
+      const inp = document.getElementById("upgradeCloneInput");
+      inp.value = "";
+      inp.click();
+    }
+
+    async function handleUpgradeCloneFile(inputEl) {
+      const file = inputEl.files[0];
+      if (!file || !upgradeTargetVoiceId) return;
+      const libLbl = document.getElementById("libAudioLabel");
+      libLbl.textContent = "⏳ Nettoyage FFmpeg (24 kHz) & enregistrement du clone vocal…";
+      try {
+        const res = await fetch(
+          `/api/voices/upgrade-clone?voiceId=${encodeURIComponent(upgradeTargetVoiceId)}&fileName=${encodeURIComponent(file.name)}`,
+          { method: "POST", body: file }
+        );
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur clonage");
+        await loadVoices();
+        selectVoice(upgradeTargetVoiceId);
+        libLbl.textContent = `✅ Clone Chatterbox actif pour ${data.voice.name} ! Clique sur « ▶ Tester » pour l'écouter.`;
+        libLbl.style.color = "#34d399";
+      } catch (err) {
+        alert("Erreur clonage : " + err.message);
+      }
+    }
+
+    async function addCustomVoice() {
+      const name = document.getElementById("customVoiceName").value.trim();
+      const emoji = document.getElementById("customVoiceEmoji").value.trim() || "🎭";
+      const desc = document.getElementById("customVoiceDesc").value.trim();
+      const file = document.getElementById("customVoiceFile").files[0];
+      if (!name) return alert("Indique un nom pour la voix / le personnage.");
+      if (!file) return alert("Choisis un fichier audio ou vidéo (.mp3, .wav, .mp4) de 6 à 15 secondes.");
+
+      const btn = document.getElementById("addCustomBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Nettoyage & ajout…";
+      try {
+        const res = await fetch(
+          `/api/voices/add-custom?name=${encodeURIComponent(name)}&emoji=${encodeURIComponent(emoji)}&desc=${encodeURIComponent(desc)}&fileName=${encodeURIComponent(file.name)}`,
+          { method: "POST", body: file }
+        );
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur ajout voix");
+        document.getElementById("customVoiceName").value = "";
+        document.getElementById("customVoiceDesc").value = "";
+        document.getElementById("customVoiceFile").value = "";
+        await loadVoices();
+        selectVoice(data.voice.id);
+        alert(`✅ « ${data.voice.name} » ajouté à ta bibliothèque ! Clique sur « ▶ Tester » pour l'écouter.`);
+      } catch (err) {
+        alert("Erreur : " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "➕ Ajouter & Cloner dans ma bibliothèque";
+      }
+    }
+
+    async function deleteVoice(voiceId) {
+      if (!confirm("Supprimer ce clone vocal de ta bibliothèque ?")) return;
+      await fetch("/api/voices/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ voiceId }),
+      });
+      await loadVoices();
     }
 
     function renderStyles() {
@@ -441,6 +810,7 @@
         episodeId: document.getElementById("epId").value.trim() || "video-custom",
         brand: document.getElementById("epBrand").value.trim() || "STUDIO",
         themeId: document.getElementById("epTheme").value,
+        voiceId: selectedVoiceId,
         captionPosition: document.getElementById("epCaptions").value,
         showMascot: document.getElementById("epMascot").checked,
         scenes: scenes.map((s, i) => ({ ...s, id: "scene_" + String(i + 1).padStart(2, "0") })),
@@ -466,7 +836,7 @@
         btn.disabled = !!j.running;
         btn.textContent = j.running ? "⏳ Génération en cours..." : "🚀 Générer Voix + Vidéo 60 FPS";
         document.getElementById("stageLabel").textContent =
-          j.stage === "audio" ? "Voix Chatterbox (RTX 5060) + Whisper..." :
+          j.stage === "audio" ? "Synthèse vocale + synchro Faster-Whisper..." :
           j.stage === "remotion" ? "Rendu Remotion 1080×1920 @ 60 FPS..." :
           j.stage === "done" ? "✅ Vidéo terminée & copiée dans Documents !" :
           j.stage === "error" ? "❌ Erreur : " + j.error : "Prêt à générer";
@@ -492,14 +862,11 @@
       const res = await fetch("/api/status");
       const st = await res.json();
       document.getElementById("vidCount").textContent = st.videos.length;
-      document.getElementById("voiceStatus").textContent = st.hasVoiceRef
-        ? "✅ Voix clonée active (assets/voice_ref.wav)"
-        : "Voix Chatterbox par défaut (enregistre 10 s pour cloner ta voix)";
-
-      if (st.hasVoiceTest) {
-        const a = document.getElementById("voiceTestAudio");
-        a.classList.remove("hidden");
-        a.src = "/media/voice-test?t=" + Date.now();
+      const vs = document.getElementById("voiceStatus");
+      if (vs) {
+        vs.textContent = st.hasVoiceRef
+          ? "✅ Voix clonée active (assets/voice_ref.wav)"
+          : "Voix Chatterbox par défaut (enregistre 10 s pour cloner ta voix)";
       }
 
       const gg = document.getElementById("galleryGrid");
@@ -517,21 +884,6 @@
           <div>${pr.prompt}</div>
         </div>
       `).join("");
-    }
-
-    async function uploadVoice() {
-      const inp = document.getElementById("voiceFile");
-      if (!inp.files[0]) return alert("Choisis d'abord un fichier audio ou vidéo.");
-      const f = inp.files[0];
-      document.getElementById("voiceStatus").textContent = "⏳ Nettoyage & clonage Chatterbox en cours...";
-      const res = await fetch("/api/upload-voice?name=" + encodeURIComponent(f.name), { method: "POST", body: f });
-      const d = await res.json();
-      if (d.ok) {
-        await loadStatus();
-        alert("Voix clonée avec succès ! Écoute l'extrait test juste en dessous.");
-      } else {
-        alert("Erreur : " + d.error);
-      }
     }
 
     async function launchTool(tool) {

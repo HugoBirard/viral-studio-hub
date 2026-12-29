@@ -2,6 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 
@@ -30,6 +31,9 @@ const VOICE_TEST = path.join(ASSETS_DIR, "voice_test_chatterbox.wav");
 const VOICE_STUDIO_PY = fs.existsSync(path.join(REMOTION_DIR, "voice_studio.py"))
   ? path.join(REMOTION_DIR, "voice_studio.py")
   : path.join(SCRATCH_SIBLING_PY, "voice_studio.py");
+const VOICE_LIB_PY = path.join(REMOTION_DIR, "voice_library.py");
+const PREVIEW_DIR = path.join(REMOTION_DIR, "_audio_build", "previews");
+fs.mkdirSync(PREVIEW_DIR, { recursive: true });
 
 const DOCS_DIR = path.join(os.homedir(), "Documents", "Creations-Antigravity");
 const DOCS_VIDEOS = path.join(DOCS_DIR, "Videos");
@@ -454,6 +458,21 @@ async function startRenderPipeline(episode) {
   }
 }
 
+function runPythonCapture(args) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(PYTHON_EXE, args, { cwd: REMOTION_DIR, windowsHide: true });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d.toString("utf8")));
+    child.stderr.on("data", (d) => (err += d.toString("utf8")));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve(out.trim());
+      else reject(new Error(err.trim() || `python exited with code ${code}`));
+    });
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url, `http://localhost:${PORT}`);
   const p = urlObj.pathname;
@@ -474,6 +493,67 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/api/presets" && req.method === "GET") {
       return sendJson(res, 200, { presets: PRESETS });
+    }
+
+    if (p === "/api/voices" && req.method === "GET") {
+      const rawOut = await runPythonCapture([VOICE_LIB_PY, "list"]);
+      const data = JSON.parse(rawOut);
+      return sendJson(res, 200, data);
+    }
+
+    if (p === "/api/voices/preview" && req.method === "POST") {
+      const raw = await readBodyBuffer(req);
+      const { voiceId, text } = JSON.parse(raw.toString("utf8"));
+      const phrase = (text || "").trim() || "Attends une seconde ! Tu vas jamais croire ce qui vient de se passer dans cette histoire complètement folle !";
+      const safeId = String(voiceId || "yves_fr").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const hash = crypto.createHash("md5").update(`${safeId}|${phrase}|${Date.now()}`).digest("hex").slice(0, 12);
+      const outName = `prev_${safeId}_${hash}.wav`;
+      const outFile = path.join(PREVIEW_DIR, outName);
+      const rawOut = await runPythonCapture([VOICE_LIB_PY, "preview", "--voice-id", safeId, "--text", phrase, "--out", outFile]);
+      const lines = rawOut.split(/\r?\n/).filter(Boolean);
+      const parsed = JSON.parse(lines[lines.length - 1]);
+      return sendJson(res, 200, { ok: true, audioUrl: `/media/voice-preview/${encodeURIComponent(outName)}`, elapsedSec: parsed.elapsedSec });
+    }
+
+    if (p === "/api/voices/add-custom" && req.method === "POST") {
+      const name = urlObj.searchParams.get("name") || "Personnage";
+      const emoji = urlObj.searchParams.get("emoji") || "🎭";
+      const desc = urlObj.searchParams.get("desc") || "";
+      const fname = path.basename(urlObj.searchParams.get("fileName") || "sample.wav").replace(/[^a-zA-Z0-9._-]/g, "_");
+      const buf = await readBodyBuffer(req);
+      const tmpIn = path.join(ASSETS_DIR, `_custom_${Date.now()}_${fname}`);
+      fs.writeFileSync(tmpIn, buf);
+      try {
+        const rawOut = await runPythonCapture([VOICE_LIB_PY, "add-custom", "--name", name, "--file", tmpIn, "--emoji", emoji, "--desc", desc]);
+        const lines = rawOut.split(/\r?\n/).filter(Boolean);
+        return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
+      } finally {
+        try { fs.unlinkSync(tmpIn); } catch {}
+      }
+    }
+
+    if (p === "/api/voices/upgrade-clone" && req.method === "POST") {
+      const voiceId = String(urlObj.searchParams.get("voiceId") || "").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const fname = path.basename(urlObj.searchParams.get("fileName") || "sample.wav").replace(/[^a-zA-Z0-9._-]/g, "_");
+      const buf = await readBodyBuffer(req);
+      const tmpIn = path.join(ASSETS_DIR, `_clone_${Date.now()}_${fname}`);
+      fs.writeFileSync(tmpIn, buf);
+      try {
+        const rawOut = await runPythonCapture([VOICE_LIB_PY, "upgrade-clone", "--voice-id", voiceId, "--file", tmpIn]);
+        const lines = rawOut.split(/\r?\n/).filter(Boolean);
+        return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
+      } finally {
+        try { fs.unlinkSync(tmpIn); } catch {}
+      }
+    }
+
+    if (p === "/api/voices/delete" && req.method === "POST") {
+      const raw = await readBodyBuffer(req);
+      const { voiceId } = JSON.parse(raw.toString("utf8"));
+      const safeId = String(voiceId || "").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const rawOut = await runPythonCapture([VOICE_LIB_PY, "delete", "--voice-id", safeId]);
+      const lines = rawOut.split(/\r?\n/).filter(Boolean);
+      return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
     }
 
     if (p === "/api/render/stream" && req.method === "GET") {
@@ -539,6 +619,11 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/media/voice-test") {
       return streamFileRange(req, res, VOICE_TEST, "audio/wav");
+    }
+
+    if (p.startsWith("/media/voice-preview/")) {
+      const name = path.basename(decodeURIComponent(p.slice("/media/voice-preview/".length)));
+      return streamFileRange(req, res, path.join(PREVIEW_DIR, name), "audio/wav");
     }
 
     if (p === "/favicon.ico") {
