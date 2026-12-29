@@ -379,11 +379,11 @@
       <!-- Hidden file picker for upgrading a character card with a real 10s clone sample -->
       <input type="file" id="upgradeCloneInput" accept="audio/*,video/*" class="hidden" onchange="handleUpgradeCloneFile(this)" />
 
-      <!-- ADD CUSTOM CHARACTER VOICE -->
+      <!-- ADD CUSTOM CHARACTER VOICE (URL OR FILE) -->
       <div class="panel">
-        <p class="section-title">➕ Ajouter une nouvelle voix célèbre ou personnelle à ma bibliothèque (Clonage Chatterbox RTX)</p>
+        <p class="section-title">➕ Cloner une nouvelle voix (Lien YouTube / Instagram / TikTok ou Fichier local)</p>
         <p style="font-size:13px;color:var(--muted);line-height:1.5;margin-top:0;">
-          Importe un extrait audio ou vidéo propre de <strong>6 à 15 secondes</strong> (par exemple un passage de <em>Rick</em>, <em>Morty</em>, un personnage d’animé, un narrateur ou ta propre voix). FFmpeg le nettoie automatiquement en 24 kHz mono et <strong>Chatterbox RTX 5060</strong> la clone en 100 % local et gratuit !
+          Colle un lien <strong>YouTube / Shorts / Instagram Reel / TikTok</strong> (ou importe un fichier <code>.mp3 / .wav / .mp4</code>) contenant <strong>6 à 15 secondes de voix claire sans musique</strong> (ex. un extrait de <em>Rick</em>, <em>Morty</em>, un personnage d’animé ou un créateur). <strong>yt-dlp + FFmpeg</strong> isolent l’audio propre et <strong>Chatterbox RTX 5060</strong> la clone en local !
         </p>
         <div class="row">
           <div>
@@ -399,10 +399,51 @@
             <input id="customVoiceDesc" placeholder="Ex : Voix sarcastique pour vidéos sci-fi" />
           </div>
         </div>
-        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
-          <input type="file" id="customVoiceFile" accept="audio/*,video/*" style="max-width:420px;" />
-          <button class="btn btn-green" id="addCustomBtn" onclick="addCustomVoice()">➕ Ajouter & Cloner dans ma bibliothèque</button>
-          <button class="btn btn-secondary" onclick="launchTool('voice_mic')">🎤 Enregistrer ma propre voix au micro (10 s)</button>
+
+        <div class="row" style="margin-bottom:10px;">
+          <div style="grid-column:span 2;">
+            <label>🔗 Lien YouTube, Shorts, Instagram ou TikTok (recommandé)</label>
+            <input id="customVoiceUrl" placeholder="https://www.youtube.com/watch?v=... ou https://www.instagram.com/reel/..." />
+          </div>
+          <div>
+            <label>Début (secondes)</label>
+            <input id="customVoiceStart" type="number" min="0" value="0" />
+          </div>
+          <div>
+            <label>Durée extrait (s)</label>
+            <input id="customVoiceDur" type="number" min="5" max="20" value="11" />
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+          <button class="btn btn-green" id="addCustomUrlBtn" onclick="addCustomVoiceFromUrl()">🔗 Télécharger & Cloner depuis ce lien</button>
+          <span style="font-size:12px;color:var(--muted);">ou depuis un fichier local :</span>
+          <input type="file" id="customVoiceFile" accept="audio/*,video/*" style="max-width:300px;" />
+          <button class="btn btn-secondary" id="addCustomBtn" onclick="addCustomVoice()">📁 Cloner ce fichier</button>
+          <button class="btn btn-secondary" onclick="launchTool('voice_mic')">🎤 Micro (10 s)</button>
+        </div>
+
+        <!-- Inline quick modal bar for upgrading an existing character card via URL -->
+        <div id="upgradeUrlBox" class="hidden" style="background:var(--panel-2);border:1px solid var(--purple);border-radius:14px;padding:14px;margin-top:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong id="upgradeUrlTitle" style="color:#d8b4fe;font-size:13.5px;">🔗 Cloner un vrai extrait via lien YouTube / Insta / TikTok</strong>
+            <button class="btn btn-danger btn-sm" onclick="closeUpgradeUrlBox()">✕</button>
+          </div>
+          <div class="row" style="margin-bottom:10px;">
+            <div style="grid-column:span 2;">
+              <label>Lien YouTube / Shorts / Instagram / TikTok</label>
+              <input id="upgradeUrlInput" placeholder="https://www.youtube.com/watch?v=..." />
+            </div>
+            <div>
+              <label>Début (s)</label>
+              <input id="upgradeUrlStart" type="number" min="0" value="0" />
+            </div>
+            <div>
+              <label>Durée (s)</label>
+              <input id="upgradeUrlDur" type="number" min="5" max="20" value="11" />
+            </div>
+          </div>
+          <button class="btn btn-purple" id="confirmUpgradeUrlBtn" onclick="submitUpgradeCloneUrl()">🚀 Extraire l'audio & Cloner dans cette carte</button>
         </div>
       </div>
     </section>
@@ -462,7 +503,7 @@
 
     let presets = [];
     let voices = [];
-    let selectedVoiceId = localStorage.getItem("vsh_voice_id") || "yves_fr";
+    let selectedVoiceId = localStorage.getItem("vsh_voice_id") || "remy_fr";
     let voiceFilter = "all";
     let upgradeTargetVoiceId = null;
     let activeStyleId = "claude-avatar";
@@ -572,7 +613,8 @@
             <div class="voice-actions">
               <button class="btn btn-secondary btn-sm" id="test-btn-${v.id}" onclick="previewVoice('${v.id}', null, 'test-btn-${v.id}')">▶ Tester</button>
               <button class="btn ${isActive ? "btn-green" : "btn-secondary"} btn-sm" onclick="selectVoice('${v.id}')">${isActive ? "✓ Active" : "✓ Utiliser"}</button>
-              ${canUpgrade ? `<button class="btn btn-purple btn-sm" onclick="triggerUpgradeClone('${v.id}')">🎙️ ${v.hasCloneSample ? "Changer extrait" : "Cloner 10 s"}</button>` : ""}
+              ${canUpgrade ? `<button class="btn btn-purple btn-sm" onclick="openUpgradeUrlBox('${v.id}', '${v.name.replace(/'/g, "\\'")}')">🔗 Lien YT/Insta</button>` : ""}
+              ${canUpgrade ? `<button class="btn btn-secondary btn-sm" onclick="triggerUpgradeClone('${v.id}')">📁 Fichier</button>` : ""}
               ${canDelete ? `<button class="btn btn-danger btn-sm" onclick="deleteVoice('${v.id}')">${v.category === "custom" ? "Suppr." : "↺ Style"}</button>` : ""}
             </div>
           </div>
@@ -629,6 +671,88 @@
       const inp = document.getElementById("upgradeCloneInput");
       inp.value = "";
       inp.click();
+    }
+
+    function openUpgradeUrlBox(voiceId, voiceName) {
+      upgradeTargetVoiceId = voiceId;
+      const box = document.getElementById("upgradeUrlBox");
+      document.getElementById("upgradeUrlTitle").textContent = `🔗 Cloner via YouTube / Insta / TikTok pour : ${voiceName}`;
+      box.classList.remove("hidden");
+      box.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById("upgradeUrlInput").focus();
+    }
+
+    function closeUpgradeUrlBox() {
+      document.getElementById("upgradeUrlBox").classList.add("hidden");
+    }
+
+    async function submitUpgradeCloneUrl() {
+      const url = document.getElementById("upgradeUrlInput").value.trim();
+      const startSec = Number(document.getElementById("upgradeUrlStart").value || 0);
+      const durationSec = Number(document.getElementById("upgradeUrlDur").value || 11);
+      if (!url) return alert("Colle d'abord un lien YouTube, Instagram ou TikTok.");
+
+      const btn = document.getElementById("confirmUpgradeUrlBtn");
+      const libLbl = document.getElementById("libAudioLabel");
+      btn.disabled = true;
+      btn.textContent = "⏳ Téléchargement yt-dlp + nettoyage FFmpeg…";
+      libLbl.textContent = "⏳ Extraction audio depuis le lien…";
+      try {
+        const res = await fetch("/api/voices/clone-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, targetVoiceId: upgradeTargetVoiceId, startSec, durationSec }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur extraction lien");
+        document.getElementById("upgradeUrlInput").value = "";
+        closeUpgradeUrlBox();
+        await loadVoices();
+        selectVoice(upgradeTargetVoiceId);
+        libLbl.textContent = `✅ Clone exact actif pour ${data.voice.name} ! Clique sur « ▶ Tester » pour l'écouter.`;
+        libLbl.style.color = "#34d399";
+      } catch (err) {
+        alert("Erreur clonage par lien : " + err.message);
+        libLbl.textContent = "❌ " + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🚀 Extraire l'audio & Cloner dans cette carte";
+      }
+    }
+
+    async function addCustomVoiceFromUrl() {
+      const name = document.getElementById("customVoiceName").value.trim();
+      const emoji = document.getElementById("customVoiceEmoji").value.trim() || "🎭";
+      const desc = document.getElementById("customVoiceDesc").value.trim();
+      const url = document.getElementById("customVoiceUrl").value.trim();
+      const startSec = Number(document.getElementById("customVoiceStart").value || 0);
+      const durationSec = Number(document.getElementById("customVoiceDur").value || 11);
+      if (!name) return alert("Indique un nom pour la voix / le personnage (ex. Rick VF).");
+      if (!url) return alert("Colle un lien YouTube, Instagram ou TikTok.");
+
+      const btn = document.getElementById("addCustomUrlBtn");
+      btn.disabled = true;
+      btn.textContent = "⏳ Extraction yt-dlp + clonage…";
+      try {
+        const res = await fetch("/api/voices/clone-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, name, emoji, desc, startSec, durationSec }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur extraction lien");
+        document.getElementById("customVoiceName").value = "";
+        document.getElementById("customVoiceDesc").value = "";
+        document.getElementById("customVoiceUrl").value = "";
+        await loadVoices();
+        selectVoice(data.voice.id);
+        alert(`✅ « ${data.voice.name} » cloné depuis le lien ! Clique sur « ▶ Tester » pour l'écouter.`);
+      } catch (err) {
+        alert("Erreur : " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "🔗 Télécharger & Cloner depuis ce lien";
+      }
     }
 
     async function handleUpgradeCloneFile(inputEl) {

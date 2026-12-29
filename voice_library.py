@@ -67,6 +67,71 @@ BUILTIN_VOICES: list[dict[str, Any]] = [
         "tempo": 1.07,
     },
     {
+        "id": "remy_fr",
+        "name": "Rémy (FR • Viral TikTok Expressif)",
+        "emoji": "🚀",
+        "category": "narrator",
+        "badge": "⚡ Instantané • Top FR",
+        "desc": "Voix masculine multilingue ultra-naturelle et dynamique — la meilleure voix instantanée pour TikTok & Reels.",
+        "engine": "edge",
+        "edgeVoice": "fr-FR-RemyMultilingualNeural",
+        "edgeRate": "+8%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=85,equalizer=f=3200:t=q:w=1.4:g=2.4",
+    },
+    {
+        "id": "henri_fr",
+        "name": "Henri (FR • Storyteller Classique)",
+        "emoji": "🎙️",
+        "category": "narrator",
+        "badge": "⚡ Instantané • Top FR",
+        "desc": "Voix masculine française très propre, idéale pour histoires vraies, business et style Avatar de Claude.",
+        "engine": "edge",
+        "edgeVoice": "fr-FR-HenriNeural",
+        "edgeRate": "+7%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=85,equalizer=f=3000:t=q:w=1.4:g=2.2",
+    },
+    {
+        "id": "vivienne_fr",
+        "name": "Vivienne (FR • Expressive & Moderne)",
+        "emoji": "💎",
+        "category": "narrator",
+        "badge": "⚡ Instantané • Top FR",
+        "desc": "Voix féminine multilingue chaleureuse et très naturelle, parfaite pour psychologie et anecdotes.",
+        "engine": "edge",
+        "edgeVoice": "fr-FR-VivienneMultilingualNeural",
+        "edgeRate": "+7%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=90,equalizer=f=3400:t=q:w=1.4:g=2.0",
+    },
+    {
+        "id": "denise_fr",
+        "name": "Denise (FR • Documentaire Net)",
+        "emoji": "📰",
+        "category": "narrator",
+        "badge": "⚡ Instantané • FR",
+        "desc": "Voix féminine française claire et rythmée pour formats explicatifs, tech et actualités.",
+        "engine": "edge",
+        "edgeVoice": "fr-FR-DeniseNeural",
+        "edgeRate": "+6%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=90,equalizer=f=3400:t=q:w=1.4:g=2.0",
+    },
+    {
+        "id": "eloise_fr",
+        "name": "Éloïse (FR • Jeune & Enjouée)",
+        "emoji": "🌟",
+        "category": "narrator",
+        "badge": "⚡ Instantané • Jeune",
+        "desc": "Timbre jeune, vif et expressif — super efficace pour formats ludiques, « Dans ma ville » ou mascottes.",
+        "engine": "edge",
+        "edgeVoice": "fr-FR-EloiseNeural",
+        "edgeRate": "+8%",
+        "edgePitch": "+0Hz",
+        "af": "highpass=f=110,equalizer=f=3600:t=q:w=1.3:g=2.0",
+    },
+    {
         "id": "yves_fr",
         "name": "Yves (FR • Storyteller Pro)",
         "emoji": "🇫🇷",
@@ -151,16 +216,16 @@ BUILTIN_VOICES: list[dict[str, Any]] = [
         "emoji": "🧪",
         "category": "character",
         "badge": "🎭 Personnage • Style Rick",
-        "desc": "Voix rapide, sarcastique et légèrement râpeuse façon savant fou. Importe un extrait 10 s de Rick pour un clonage Chatterbox exact !",
+        "desc": "Voix rapide, sarcastique et râpeuse façon savant fou. Colle un lien YouTube/Insta ou importe 10 s de Rick pour un clonage Chatterbox exact !",
         "engine": "edge",
         "cloneable": True,
-        "edgeVoice": "fr-FR-YvesNeural",
+        "edgeVoice": "fr-FR-HenriNeural",
         "edgeRate": "+16%",
         "edgePitch": "-10Hz",
         "af": (
-            "asetrate=44100*0.93,aresample=44100,atempo=1.10,"
-            "highpass=f=110,equalizer=f=950:t=q:w=1.1:g=4.5,"
-            "equalizer=f=2600:t=q:w=1.3:g=3.5,acompressor=threshold=-20dB:ratio=4:attack=3:release=40:makeup=3"
+            "asetrate=44100*0.92,aresample=44100,atempo=1.12,"
+            "highpass=f=115,equalizer=f=950:t=q:w=1.1:g=4.8,"
+            "equalizer=f=2600:t=q:w=1.3:g=3.6,acompressor=threshold=-20dB:ratio=4:attack=3:release=40:makeup=3"
         ),
     },
     {
@@ -169,15 +234,15 @@ BUILTIN_VOICES: list[dict[str, Any]] = [
         "emoji": "😰",
         "category": "character",
         "badge": "🎭 Personnage • Style Morty",
-        "desc": "Voix aiguë, stressée et pressée façon ado en panique. Importe un extrait 10 s de Morty pour un clonage Chatterbox exact !",
+        "desc": "Voix aiguë, stressée et pressée façon ado en panique. Colle un lien YouTube/Insta ou importe 10 s de Morty pour un clonage Chatterbox exact !",
         "engine": "edge",
         "cloneable": True,
-        "edgeVoice": "fr-CA-JeanNeural",
+        "edgeVoice": "fr-FR-RemyMultilingualNeural",
         "edgeRate": "+18%",
-        "edgePitch": "+18Hz",
+        "edgePitch": "+22Hz",
         "af": (
-            "asetrate=44100*1.20,aresample=44100,atempo=0.88,"
-            "highpass=f=140,equalizer=f=2200:t=q:w=1.2:g=3.5,"
+            "asetrate=44100*1.22,aresample=44100,atempo=0.87,"
+            "highpass=f=145,equalizer=f=2300:t=q:w=1.2:g=3.5,"
             "tremolo=f=6.5:d=0.14"
         ),
     },
@@ -403,6 +468,58 @@ def upgrade_builtin_clone(voice_id: str, src_file: Path, start_s: float = 0.0, d
     return get_voice(voice_id)
 
 
+def download_audio_from_url(url: str, tmp_dir: Path) -> Path:
+    """Download best audio track from YouTube / Instagram / TikTok URL using yt-dlp."""
+    import yt_dlp
+
+    url = url.strip()
+    if not re.match(r"^https?://", url, re.IGNORECASE):
+        raise ValueError("URL invalide : elle doit commencer par http:// ou https://")
+
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"dl_{int(time.time())}_{hashlib.md5(url.encode('utf-8')).hexdigest()[:8]}"
+    out_tmpl = str(tmp_dir / f"{stem}.%(ext)s")
+
+    ydl_opts: dict[str, Any] = {
+        "format": "bestaudio/best",
+        "outtmpl": out_tmpl,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
+        "socket_timeout": 25,
+    }
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        fname = ydl.prepare_filename(info)
+
+    p = Path(fname)
+    if p.exists():
+        return p
+    matches = sorted(tmp_dir.glob(f"{stem}.*"))
+    if matches:
+        return matches[0]
+    raise RuntimeError("Impossible de récupérer la piste audio depuis ce lien.")
+
+
+def clone_from_url_custom(url: str, name: str, emoji: str = "🎭", desc: str = "", start_s: float = 0.0, duration_s: float = 12.0) -> dict[str, Any]:
+    tmp_dir = REMOTION_DIR / "_audio_build" / "url_downloads"
+    dl_file = download_audio_from_url(url, tmp_dir)
+    try:
+        return register_custom_voice(name, dl_file, emoji=emoji, desc=desc, start_s=start_s, duration_s=duration_s)
+    finally:
+        dl_file.unlink(missing_ok=True)
+
+
+def clone_from_url_upgrade(url: str, voice_id: str, start_s: float = 0.0, duration_s: float = 12.0) -> dict[str, Any]:
+    tmp_dir = REMOTION_DIR / "_audio_build" / "url_downloads"
+    dl_file = download_audio_from_url(url, tmp_dir)
+    try:
+        return upgrade_builtin_clone(voice_id, dl_file, start_s=start_s, duration_s=duration_s)
+    finally:
+        dl_file.unlink(missing_ok=True)
+
+
 def delete_custom_voice(voice_id: str) -> bool:
     # For builtin characters with an uploaded clone, remove the uploaded clone to revert to stylized preset
     builtin_ids = {v["id"] for v in BUILTIN_VOICES}
@@ -533,6 +650,20 @@ def main() -> None:
     p_upg.add_argument("--start", type=float, default=0.0)
     p_upg.add_argument("--duration", type=float, default=12.0)
 
+    p_url_add = sub.add_parser("clone-url-custom")
+    p_url_add.add_argument("--url", required=True)
+    p_url_add.add_argument("--name", required=True)
+    p_url_add.add_argument("--emoji", default="🎭")
+    p_url_add.add_argument("--desc", default="")
+    p_url_add.add_argument("--start", type=float, default=0.0)
+    p_url_add.add_argument("--duration", type=float, default=12.0)
+
+    p_url_upg = sub.add_parser("clone-url-upgrade")
+    p_url_upg.add_argument("--url", required=True)
+    p_url_upg.add_argument("--voice-id", required=True)
+    p_url_upg.add_argument("--start", type=float, default=0.0)
+    p_url_upg.add_argument("--duration", type=float, default=12.0)
+
     p_del = sub.add_parser("delete")
     p_del.add_argument("--voice-id", required=True)
 
@@ -549,6 +680,12 @@ def main() -> None:
         print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
     elif args.cmd == "upgrade-clone":
         v = upgrade_builtin_clone(args.voice_id, Path(args.file), start_s=args.start, duration_s=args.duration)
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+    elif args.cmd == "clone-url-custom":
+        v = clone_from_url_custom(args.url, args.name, emoji=args.emoji, desc=args.desc, start_s=args.start, duration_s=args.duration)
+        print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
+    elif args.cmd == "clone-url-upgrade":
+        v = clone_from_url_upgrade(args.url, args.voice_id, start_s=args.start, duration_s=args.duration)
         print(json.dumps({"ok": True, "voice": v}, ensure_ascii=False))
     elif args.cmd == "delete":
         removed = delete_custom_voice(args.voice_id)

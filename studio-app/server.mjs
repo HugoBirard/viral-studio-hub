@@ -547,6 +547,55 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === "/api/voices/clone-url" && req.method === "POST") {
+      const raw = await readBodyBuffer(req);
+      const body = JSON.parse(raw.toString("utf8"));
+      const url = String(body.url || "").trim();
+      const startSec = Number(body.startSec || 0);
+      const durationSec = Math.min(25, Math.max(4, Number(body.durationSec || 12)));
+      if (!url) return sendJson(res, 400, { error: "Colle d'abord un lien YouTube, Instagram ou TikTok." });
+
+      let pyArgs;
+      if (body.targetVoiceId) {
+        const safeId = String(body.targetVoiceId).replace(/[^a-zA-Z0-9_-]/g, "_");
+        pyArgs = [
+          VOICE_LIB_PY,
+          "clone-url-upgrade",
+          "--url",
+          url,
+          "--voice-id",
+          safeId,
+          "--start",
+          String(startSec),
+          "--duration",
+          String(durationSec),
+        ];
+      } else {
+        const name = String(body.name || "").trim() || "Voix Clonée";
+        const emoji = String(body.emoji || "🎭").trim() || "🎭";
+        const desc = String(body.desc || "").trim();
+        pyArgs = [
+          VOICE_LIB_PY,
+          "clone-url-custom",
+          "--url",
+          url,
+          "--name",
+          name,
+          "--emoji",
+          emoji,
+          "--desc",
+          desc,
+          "--start",
+          String(startSec),
+          "--duration",
+          String(durationSec),
+        ];
+      }
+      const rawOut = await runPythonCapture(pyArgs);
+      const lines = rawOut.split(/\r?\n/).filter(Boolean);
+      return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
+    }
+
     if (p === "/api/voices/delete" && req.method === "POST") {
       const raw = await readBodyBuffer(req);
       const { voiceId } = JSON.parse(raw.toString("utf8"));
