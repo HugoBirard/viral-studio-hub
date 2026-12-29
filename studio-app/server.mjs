@@ -541,10 +541,25 @@ const server = http.createServer(async (req, res) => {
       return streamFileRange(req, res, VOICE_TEST, "audio/wav");
     }
 
+    if (p === "/favicon.ico") {
+      const icoPath = path.join(__dirname, "viral-studio.ico");
+      if (fs.existsSync(icoPath)) {
+        res.writeHead(200, { "Content-Type": "image/x-icon" });
+        fs.createReadStream(icoPath).pipe(res);
+        return;
+      }
+    }
+
     const filePath = path.join(PUBLIC_UI, p === "/" ? "index.html" : p);
     if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
       const ext = path.extname(filePath);
-      const mime = ext === ".html" ? "text/html; charset=utf-8" : ext === ".css" ? "text/css" : ext === ".js" ? "application/javascript" : "application/octet-stream";
+      const mime =
+        ext === ".html" ? "text/html; charset=utf-8" :
+        ext === ".css" ? "text/css" :
+        ext === ".js" ? "application/javascript" :
+        ext === ".png" ? "image/png" :
+        ext === ".ico" ? "image/x-icon" :
+        "application/octet-stream";
       res.writeHead(200, { "Content-Type": mime });
       fs.createReadStream(filePath).pipe(res);
       return;
