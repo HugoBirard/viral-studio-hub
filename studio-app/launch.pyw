@@ -14,7 +14,6 @@ import shutil
 import socket
 import subprocess
 import sys
-import threading
 import time
 import traceback
 import webbrowser
@@ -131,59 +130,65 @@ def set_hwnd_aumid(hwnd: int, aumid: str) -> None:
         traceback.print_exc()
 
 
-def apply_win32_window_branding(ico_path: Path) -> None:
+def apply_native_branding_before_show(window, ico_path: Path) -> None:
     """
-    Pure thread-safe Win32 branding applied WHILE THE WINDOW IS STILL HIDDEN:
-    1. Set HWND PropertyStore AppUserModelID (HugoBirard.ViralStudioHub) BEFORE showing -> Seelen UI reads our HD icon at t=0ms!
-    2. Set dark titlebar + HD icon (WM_SETICON BIG & SMALL)
-    3. Reveal window maximized (plein écran) and bring to foreground.
+    Runs SYNCHRONOUSLY on the WinForms STA thread via `events.before_show`
+    AFTER BrowserForm creation and BEFORE `browser.Show()` fires EVENT_OBJECT_SHOW:
+    1. Force-creates HWND (`form.Handle`) and writes PKEY_AppUserModel_ID = HugoBirard.ViralStudioHub
+       BEFORE the window ever becomes visible (so Seelen UI & Windows Taskbar match our HD icon at t=0ms).
+    2. Sets native WinForms `form.Icon` + Win32 `WM_SETICON` (BIG & SMALL) + dark titlebar.
+    3. Keeps normal `browser.Show()` + `maximized=True` lifecycle intact so WebView2 always renders!
     """
     if os.name != "nt":
         return
-    user32 = ctypes.windll.user32
-    dwmapi = ctypes.windll.dwmapi
-
-    hwnd = 0
-    for _ in range(250):
-        hwnd = user32.FindWindowW(None, APP_TITLE)
-        if hwnd:
-            break
-        time.sleep(0.02)
-    if not hwnd:
-        return
-
-    set_hwnd_aumid(hwnd, APP_UMID)
-
     try:
-        # Dark titlebar (Windows 10/11)
-        val = ctypes.c_int(1)
-        dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
-    except Exception:
-        pass
+        from webview.platforms.winforms import BrowserView  # type: ignore
 
-    try:
+        form = BrowserView.instances.get(window.uid)
+        if not form:
+            return
+
+        # Setting native WinForms Icon on the UI thread (100% thread-safe)
         if ico_path.is_file():
-            IMAGE_ICON = 1
-            LR_LOADFROMFILE = 0x0010
-            WM_SETICON = 0x0080
-            h_big = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 256, 256, LR_LOADFROMFILE)
-            h_small = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
-            if h_big:
-                user32.SendMessageW(hwnd, WM_SETICON, 1, h_big)
-            if h_small:
-                user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
-    except Exception:
-        pass
+            try:
+                import System.Drawing as Drawing  # type: ignore
 
-    # Small pause so Shell property store commit settles before EVENT_OBJECT_SHOW fires
-    time.sleep(0.08)
+                form.Icon = Drawing.Icon(str(ico_path))
+            except Exception:
+                traceback.print_exc()
 
-    try:
-        SW_MAXIMIZE = 3
-        user32.ShowWindow(hwnd, SW_MAXIMIZE)
-        user32.SetForegroundWindow(hwnd)
+        # Accessing form.Handle guarantees HWND exists BEFORE form.Show()
+        hwnd = int(form.Handle.ToInt64())
+        if not hwnd:
+            return
+
+        set_hwnd_aumid(hwnd, APP_UMID)
+
+        user32 = ctypes.windll.user32
+        dwmapi = ctypes.windll.dwmapi
+
+        try:
+            # Dark titlebar (Windows 10/11)
+            val = ctypes.c_int(1)
+            dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+        except Exception:
+            pass
+
+        if ico_path.is_file():
+            try:
+                IMAGE_ICON = 1
+                LR_LOADFROMFILE = 0x0010
+                WM_SETICON = 0x0080
+                h_big = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 256, 256, LR_LOADFROMFILE)
+                h_small = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
+                if h_big:
+                    user32.SendMessageW(hwnd, WM_SETICON, 1, h_big)
+                if h_small:
+                    user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
+            except Exception:
+                pass
     except Exception:
-        pass
+        traceback.print_exc()
 
 
 def open_fallback_browser() -> None:
@@ -248,10 +253,16 @@ def main() -> None:
             width=1420,
             height=900,
             min_size=(960, 640),
-            hidden=True,
+            maximized=True,
             background_color="#0e0e11",
         )
-        threading.Thread(target=apply_win32_window_branding, args=(ico_path,), daemon=True).start()
+
+        def on_before_show(window) -> None:
+            apply_native_branding_before_show(window, ico_path)
+
+        # Force synchronous execution on the WinForms STA thread right BEFORE browser.Show()
+        win.events.before_show._should_lock = True
+        win.events.before_show += on_before_show
         webview.start(gui="edgechromium", private_mode=False, storage_path=str(profile_dir))
     except Exception:
         traceback.print_exc()
