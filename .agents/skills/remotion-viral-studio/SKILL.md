@@ -28,7 +28,16 @@ Chaque scène définit `"visual": { "type": "...", "props": { ... } }` et `"mood
 * `verdict` — Cartes de débat `[1] vs [2]` pour maximiser les commentaires.
 * `mini_city` — **Template « In My City »** : ville miniature 3D isométrique en blocs colorés + personnage qui marche + bandeau de règle.
 * `photo_card` — Vraie photo encadrée 3D avec léger balancement.
+* `reel_stack` — **Style Studio Reel Pro (`@blandine.brunet`)** : cartes 3D empilées, timecode rouge, onde audio live, starburst et badges flottants.
+* `daw_timeline` — **Style MotionMaxxed Pro (`@bartholomew.explique`)** : grille sombre `#0D1117`, typographie serrée `-0.045em`, courbes `softLand`/`snapSettle` (`src/motionCurves.ts`), timeline 5 pistes et pulsation synchronisée sur les `beats[]` détectés par `librosa`.
 *(Et comme c’est du React/TypeScript pur, on peut coder n’importe quel nouveau composant animé sur mesure en quelques secondes !)*
+
+## 2b. Règles MotionMaxxing & 5 briques open source (`@bartholomew.explique`)
+* **Planification `BEATS.md`** (inspiré `Leonxlnx/cinetic`) : découper chaque Short en plages de frames précises à 60 fps avec primitives nommées (`maskedRise`, `softLand`, `snapSettle`).
+* **Zéro mouvement linéaire plat** (inspiré `Tejashmakwana/motionmaxxing`) : utiliser `softLand` / `snapSettle` (`src/motionCurves.ts`) et un crénage serré (`-0.035em` à `-0.045em`) sur les titres gras.
+* **Synchro musicale réelle** (`librosa.beat.beat_track`) : `prepare_remotion_audio.py` exporte automatiquement `bpm` et `beats[]` dans `current_episode.json` pour faire pulser le décor et les cartes sur le rythme.
+* **Alignement mot à mot & blancs coupés** (`Faster-Whisper` / `WhisperX` + `silenceremove` + pauses serrées `0.09s` + SFX tactiles gratuits).
+* **Boucle visuelle & diff de référence** (inspiré `NiazMorshed2007/reanimate`) : comparer les stills rendus aux références pour affiner jusqu'à obtenir un rendu ultra-propre.
 
 ## 3. Procédure de production (100 % locale & gratuite)
 1. Créer un fichier scénario `episodes/<slug>.json` (6 à 8 scènes, ~55–70 s) ou éditer directement depuis **Viral Studio Hub** (`LANCER_VIRAL_STUDIO.bat` → `http://localhost:3456`).

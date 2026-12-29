@@ -334,6 +334,17 @@ def main(ep_json_path: Path) -> None:
     bed_wav = work / "ui_bed.wav"
     generate_minimal_ui_bed(bed_wav, cursor, scene_starts)
 
+    # Extract real musical beat timestamps with librosa (for 60fps beat-synced motion pulses)
+    beat_times: list[float] = []
+    bpm_val = 120.0
+    try:
+        bed_y, bed_sr = librosa.load(str(bed_wav), sr=22050, mono=True)
+        tempo_est, beats_arr = librosa.beat.beat_track(y=bed_y, sr=bed_sr, units="time", start_bpm=118.0)
+        bpm_val = float(np.atleast_1d(tempo_est)[0]) if tempo_est is not None else 120.0
+        beat_times = [round(float(b), 3) for b in beats_arr if 0.0 <= float(b) <= cursor]
+    except Exception:
+        beat_times = [round(t, 3) for t in np.arange(0.25, cursor, 0.5)]
+
     master_wav = pub_audio / "episode_master.wav"
     run_ffmpeg(
         [
@@ -364,6 +375,8 @@ def main(ep_json_path: Path) -> None:
         "themeId": ep.get("themeId", "claudeCream"),
         "audioFile": "audio/episode_master.wav",
         "durationSec": round(cursor, 3),
+        "bpm": round(bpm_val, 1),
+        "beats": beat_times,
         "captionPosition": ep.get("captionPosition", "top"),
         "showMascot": ep.get("showMascot", True),
         "scenes": out_scenes,

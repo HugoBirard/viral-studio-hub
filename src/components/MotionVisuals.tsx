@@ -1,6 +1,7 @@
 import React from "react";
 import { Img, OffthreadVideo, interpolate, spring, staticFile, useVideoConfig } from "remotion";
 import { ThemePalette } from "../themes";
+import { maskedRise, snapSettle, softLand } from "../motionCurves";
 
 export interface VisualSpec {
   type:
@@ -15,6 +16,7 @@ export interface VisualSpec {
     | "ps2_cutscene"
     | "video_clip"
     | "reel_stack"
+    | "daw_timeline"
     | "photo_card";
   props?: Record<string, any>;
 }
@@ -916,6 +918,134 @@ export const MotionVisual: React.FC<MotionVisualProps> = ({
               );
             })}
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // 10c. MOTIONMAXXED PRO (style @bartholomew.explique)
+  // Dark engineering grid, maskedRise -0.045em typography, softLand curves & 5-track DAW timeline
+  // -------------------------------------------------------------------------
+  if (spec.type === "daw_timeline") {
+    const tracks: Array<{ name: string; repo: string; color: string; active: boolean }> = p.tracks ?? [
+      { name: "film", repo: "cinetic", color: "#FF6B2B", active: true },
+      { name: "ref / copie", repo: "reanimate", color: "#38BDF8", active: true },
+      { name: "courbes", repo: "motionmaxxing", color: "#A855F7", active: true },
+      { name: "beats", repo: "librosa", color: "#FACC15", active: true },
+      { name: "mots", repo: "whisperX", color: "#34D399", active: true },
+    ];
+    const land = softLand(localFrame, 24, 0);
+    const titleRise = maskedRise(localFrame, 4, 48);
+    const playheadPct = interpolate(localFrame, [0, Math.max(1, durationFrames)], [6, 94], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    });
+
+    return (
+      <div style={{ width: 860, fontFamily: "'Segoe UI', system-ui, sans-serif", display: "flex", flexDirection: "column", gap: 22 }}>
+        {/* Top Code/Motion Hero Card */}
+        <div
+          style={{
+            background: theme.cardBg,
+            border: `2px solid ${theme.cardBorder}`,
+            borderRadius: 28,
+            padding: "30px 36px",
+            boxShadow: `0 24px 60px ${theme.shadow}`,
+            transform: `translateY(${(1 - land) * 44}px) scale(${0.94 + land * 0.06})`,
+            opacity: land,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+            <span style={{ fontFamily: "Consolas, monospace", fontSize: 22, fontWeight: 700, color: theme.secondaryAccent }}>
+              {p.command ?? "$ npx skills add Leonxlnx/cinetic"}
+            </span>
+            <span style={{ background: theme.accentSoft, color: theme.accent, border: `1px solid ${theme.accent}`, padding: "6px 14px", borderRadius: 99, fontSize: 18, fontWeight: 800 }}>
+              {p.badge ?? "MAXXED • 60 FPS"}
+            </span>
+          </div>
+          <div style={{ overflow: "hidden" }}>
+            <div
+              style={{
+                fontSize: 54,
+                fontWeight: 900,
+                color: theme.text,
+                letterSpacing: "-0.045em",
+                lineHeight: 1.08,
+                transform: `translateY(${titleRise.translateY}px)`,
+                opacity: titleRise.opacity,
+              }}
+            >
+              {p.title ?? "Motion Design par Code"}
+            </div>
+          </div>
+          <div style={{ marginTop: 12, fontSize: 24, fontWeight: 600, color: theme.textMuted }}>
+            {p.subtitle ?? "Courbes softLand / snapSettle • Beats librosa • Alignement mot à mot"}
+          </div>
+        </div>
+
+        {/* Persistent 5-Track DAW / NLE Timeline */}
+        <div
+          style={{
+            background: "#0B0F15",
+            border: `2px solid ${theme.cardBorder}`,
+            borderRadius: 24,
+            padding: "20px 24px",
+            position: "relative",
+            overflow: "hidden",
+          }}
+        >
+          {/* Green live playhead needle */}
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: `${playheadPct}%`,
+              width: 3,
+              background: theme.secondaryAccent,
+              boxShadow: `0 0 16px ${theme.secondaryAccent}`,
+              zIndex: 10,
+            }}
+          />
+          {tracks.map((tr, i) => {
+            const sp = snapSettle(localFrame, fps, i * 4);
+            return (
+              <div
+                key={i}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 14,
+                  marginBottom: i === tracks.length - 1 ? 0 : 12,
+                  opacity: tr.active ? 1 : 0.35,
+                }}
+              >
+                <div style={{ width: 135, fontSize: 19, fontWeight: 800, color: theme.textMuted, fontFamily: "Consolas, monospace" }}>
+                  {tr.name}
+                </div>
+                <div style={{ flex: 1, height: 34, background: "rgba(255,255,255,0.04)", borderRadius: 10, overflow: "hidden", position: "relative" }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, sp * (72 + (i * 7) % 28))}%`,
+                      height: "100%",
+                      background: `${tr.color}33`,
+                      border: `2px solid ${tr.color}`,
+                      borderRadius: 10,
+                      display: "flex",
+                      alignItems: "center",
+                      paddingLeft: 14,
+                      fontSize: 18,
+                      fontWeight: 800,
+                      color: theme.text,
+                    }}
+                  >
+                    {tr.repo}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     );

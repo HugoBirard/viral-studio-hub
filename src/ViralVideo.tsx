@@ -4,6 +4,7 @@ import { THEMES } from "./themes";
 import { MascotMood, PixelMascot } from "./components/PixelMascot";
 import { KineticCaptions, WordTiming } from "./components/KineticCaptions";
 import { MotionVisual, VisualSpec } from "./components/MotionVisuals";
+import { beatPulse, maskedRise } from "./motionCurves";
 
 export interface EpisodeScene {
   id: string;
@@ -20,6 +21,8 @@ export interface EpisodeData {
   themeId: string;
   audioFile: string;
   durationSec: number;
+  bpm?: number;
+  beats?: number[];
   captionPosition?: "top" | "bottom";
   showMascot?: boolean;
   scenes: EpisodeScene[];
@@ -53,6 +56,8 @@ export const ViralVideo: React.FC<{ data: EpisodeData }> = ({ data }) => {
   });
 
   const overallProgress = Math.min(1, frame / Math.max(1, durationInFrames - 1));
+  const pulse = beatPulse(t, data.beats);
+  const headRise = maskedRise(localFrame, 0, 28);
 
   return (
     <AbsoluteFill
@@ -78,7 +83,7 @@ export const ViralVideo: React.FC<{ data: EpisodeData }> = ({ data }) => {
           marginLeft: -460,
           borderRadius: "50%",
           background: `radial-gradient(circle, ${theme.accentSoft} 0%, transparent 70%)`,
-          transform: `scale(${1 + Math.sin(frame * 0.03) * 0.05})`,
+          transform: `scale(${1 + Math.sin(frame * 0.03) * 0.05 + pulse * 0.06})`,
         }}
       />
 
@@ -154,26 +159,29 @@ export const ViralVideo: React.FC<{ data: EpisodeData }> = ({ data }) => {
         }}
       >
         {scene.headline && (
-          <div
-            style={{
-              marginBottom: 28,
-              fontSize: 34,
-              fontWeight: 800,
-              color: theme.textMuted,
-              letterSpacing: "0.02em",
-              opacity: headlineSpring,
-              transform: `translateY(${interpolate(headlineSpring, [0, 1], [16, 0])}px)`,
-            }}
-          >
-            {scene.headline}
+          <div style={{ overflow: "hidden", marginBottom: 26 }}>
+            <div
+              style={{
+                fontSize: 38,
+                fontWeight: 800,
+                color: theme.textMuted,
+                letterSpacing: "-0.035em",
+                opacity: headRise.opacity,
+                transform: `translateY(${headRise.translateY}px)`,
+              }}
+            >
+              {scene.headline}
+            </div>
           </div>
         )}
-        <MotionVisual
-          spec={scene.visual}
-          theme={theme}
-          localFrame={localFrame}
-          durationFrames={sceneDurFrames}
-        />
+        <div style={{ transform: `scale(${1 + pulse * 0.015})` }}>
+          <MotionVisual
+            spec={scene.visual}
+            theme={theme}
+            localFrame={localFrame}
+            durationFrames={sceneDurFrames}
+          />
+        </div>
       </div>
 
       {/* Bottom-Right Signature Animated Pixel Mascot (toggleable per style!) */}

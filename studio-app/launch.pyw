@@ -132,18 +132,23 @@ def set_hwnd_aumid(hwnd: int, aumid: str) -> None:
 
 
 def apply_win32_window_branding(ico_path: Path) -> None:
-    """Pure thread-safe Win32 branding: HWND AppUserModelID + dark titlebar + HD icon + foreground focus."""
+    """
+    Pure thread-safe Win32 branding applied WHILE THE WINDOW IS STILL HIDDEN:
+    1. Set HWND PropertyStore AppUserModelID (HugoBirard.ViralStudioHub) BEFORE showing -> Seelen UI reads our HD icon at t=0ms!
+    2. Set dark titlebar + HD icon (WM_SETICON BIG & SMALL)
+    3. Reveal window maximized (plein écran) and bring to foreground.
+    """
     if os.name != "nt":
         return
     user32 = ctypes.windll.user32
     dwmapi = ctypes.windll.dwmapi
 
     hwnd = 0
-    for _ in range(50):
+    for _ in range(250):
         hwnd = user32.FindWindowW(None, APP_TITLE)
         if hwnd:
             break
-        time.sleep(0.1)
+        time.sleep(0.02)
     if not hwnd:
         return
 
@@ -169,6 +174,9 @@ def apply_win32_window_branding(ico_path: Path) -> None:
                 user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
     except Exception:
         pass
+
+    # Small pause so Shell property store commit settles before EVENT_OBJECT_SHOW fires
+    time.sleep(0.08)
 
     try:
         SW_MAXIMIZE = 3
@@ -240,7 +248,7 @@ def main() -> None:
             width=1420,
             height=900,
             min_size=(960, 640),
-            maximized=True,
+            hidden=True,
             background_color="#0e0e11",
         )
         threading.Thread(target=apply_win32_window_branding, args=(ico_path,), daemon=True).start()

@@ -363,6 +363,53 @@ const PRESETS = [
       ],
     },
   },
+  {
+    styleId: "motionmaxxed-pro",
+    name: "MotionMaxxed Pro (@bartholomew)",
+    badge: "60 FPS • Courbes & Beats",
+    desc: "Grille sombre façon terminal dev (#0D1117), typographie serrée -0.045em, courbes softLand/snapSettle, synchro beats librosa et timeline 5 pistes en direct.",
+    themeId: "motionGrid",
+    showMascot: false,
+    episode: {
+      episodeId: "motionmaxxed-pro-demo",
+      brand: "MOTION CODE LAB",
+      themeId: "motionGrid",
+      captionPosition: "top",
+      showMascot: false,
+      scenes: [
+        {
+          id: "scene_01",
+          mood: "happy",
+          headline: "Les 5 briques du motion design par code",
+          visual: {
+            type: "daw_timeline",
+            props: {
+              command: "$ viral-studio --fps=60 --beats=librosa",
+              badge: "MAXXED • 0 €",
+              title: "Zéro animation plate.",
+              subtitle: "Courbes softLand + snapSettle + beats détectés automatiquement",
+            },
+          },
+          text: "Oublie les diaporamas linéaires sans âme : avec des courbes calibrées, la détection de beats librosa et des sous-titres alignés à la milliseconde, ton code devient un vrai studio motion design !",
+        },
+        {
+          id: "scene_02",
+          mood: "celebrate",
+          headline: "Tout tourne en synchro sur 5 pistes",
+          visual: {
+            type: "daw_timeline",
+            props: {
+              command: "librosa.beat.beat_track(y, sr, units='time')",
+              badge: "BEAT SYNC LIVE",
+              title: "Chaque coupe tombe sur le beat.",
+              subtitle: "Film • Référence • Courbes • Beats • Mots synchronisés",
+            },
+          },
+          text: "Regarde les cinq pistes travailler ensemble en temps réel : chaque carte, chaque mot et chaque halo pulse exactement sur le rythme de la musique à soixante images par seconde !",
+        },
+      ],
+    },
+  },
 ];
 
 const WANGP_PROMPTS = [
