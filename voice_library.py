@@ -727,17 +727,28 @@ def synthesize_to_wav(
         normalize_wav_exact(out_wav, target_rms_db=-14.0)
         return out_wav
 
-    # Edge-TTS + optional character DSP chain
+    # Edge-TTS + optional character DSP chain (with automatic retry against transient WS drops)
     tmp_mp3 = out_wav.with_suffix(".edge.mp3")
-    asyncio.run(
-        _edge_tts_to_mp3(
-            text=text,
-            edge_voice=voice.get("edgeVoice", "fr-FR-YvesNeural"),
-            rate=voice.get("edgeRate", "+6%"),
-            pitch=voice.get("edgePitch", "+0Hz"),
-            out_mp3=tmp_mp3,
-        )
-    )
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            asyncio.run(
+                _edge_tts_to_mp3(
+                    text=text,
+                    edge_voice=voice.get("edgeVoice", "fr-FR-YvesNeural"),
+                    rate=voice.get("edgeRate", "+6%"),
+                    pitch=voice.get("edgePitch", "+0Hz"),
+                    out_mp3=tmp_mp3,
+                )
+            )
+            if tmp_mp3.exists() and tmp_mp3.stat().st_size > 128:
+                last_err = None
+                break
+        except Exception as e:
+            last_err = e
+            time.sleep(0.4 * (attempt + 1))
+    if last_err is not None:
+        raise last_err
     base_af = voice.get("af", "")
     trim = (
         "silenceremove=start_periods=1:start_duration=0.03:start_threshold=-40dB,"
@@ -806,7 +817,27 @@ def main() -> None:
     p_del = sub.add_parser("delete")
     p_del.add_argument("--voice-id", required=True)
 
+    sub.add_parser("worker")
+
     args = parser.parse_args()
+    if args.cmd == "worker":
+        # Persistent single-process preview worker: keeps Chatterbox warm on GPU (2-3s previews, zero OOM!)
+        for raw_line in sys.stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            req_id = None
+            try:
+                req = json.loads(line)
+                req_id = req.get("id")
+                t0 = time.time()
+                out_p = Path(req["out"]).resolve()
+                synthesize_to_wav(str(req["voiceId"]), str(req["text"]), out_p)
+                resp = {"id": req_id, "ok": True, "out": str(out_p), "elapsedSec": round(time.time() - t0, 2)}
+            except Exception as exc:
+                resp = {"id": req_id, "ok": False, "error": str(exc)}
+            print("VSH_JSON::" + json.dumps(resp, ensure_ascii=False), flush=True)
+        return
     if args.cmd == "list":
         print(json.dumps({"voices": list_all_voices(), "defaultPhrase": DEFAULT_TEST_PHRASE}, ensure_ascii=False))
     elif args.cmd == "preview":

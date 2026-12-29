@@ -419,7 +419,8 @@ function runProcess(cmd, args, cwd) {
 }
 
 async function startRenderPipeline(episode) {
-  currentJob = { running: true, stage: "audio", progress: 5, logs: ["Démarrage génération audio Chatterbox..."], outputVideo: null, error: null };
+  stopVoiceWorker(); // Free GPU VRAM before full video audio + Remotion render
+  currentJob = { running: true, stage: "audio", progress: 5, logs: ["Démarrage génération audio..."], outputVideo: null, error: null };
   broadcastJob();
 
   try {
@@ -456,6 +457,86 @@ async function startRenderPipeline(episode) {
     appendLog(`ERREUR : ${currentJob.error}`);
     broadcastJob();
   }
+}
+
+// Persistent single-process voice preview worker (serialized queue -> zero GPU OOM, warm ~2-3s Chatterbox!)
+let voiceWorker = null;
+let voiceWorkerBuf = "";
+let voiceReqSeq = 1;
+const voicePending = new Map();
+let voiceQueue = Promise.resolve();
+
+function stopVoiceWorker() {
+  if (voiceWorker) {
+    try { voiceWorker.kill(); } catch {}
+    voiceWorker = null;
+    voiceWorkerBuf = "";
+  }
+  for (const [, p] of voicePending) {
+    p.reject(new Error("Worker vocal redémarré"));
+  }
+  voicePending.clear();
+}
+
+function ensureVoiceWorker() {
+  if (voiceWorker && !voiceWorker.killed && voiceWorker.exitCode === null) return voiceWorker;
+  const child = spawn(PYTHON_EXE, ["-u", VOICE_LIB_PY, "worker"], { cwd: REMOTION_DIR, windowsHide: true });
+  voiceWorker = child;
+  voiceWorkerBuf = "";
+
+  child.stdout.on("data", (chunk) => {
+    voiceWorkerBuf += chunk.toString("utf8");
+    const lines = voiceWorkerBuf.split(/\r?\n/);
+    voiceWorkerBuf = lines.pop() || "";
+    for (const line of lines) {
+      const idx = line.indexOf("VSH_JSON::");
+      if (idx === -1) continue;
+      try {
+        const msg = JSON.parse(line.slice(idx + "VSH_JSON::".length));
+        const entry = voicePending.get(msg.id);
+        if (entry) {
+          voicePending.delete(msg.id);
+          if (msg.ok) entry.resolve(msg);
+          else entry.reject(new Error(msg.error || "Erreur synthèse vocale"));
+        }
+      } catch {}
+    }
+  });
+
+  child.stderr.on("data", () => {});
+
+  child.on("close", () => {
+    if (voiceWorker === child) voiceWorker = null;
+    for (const [, entry] of voicePending) {
+      entry.reject(new Error("Le moteur vocal s'est fermé de façon inattendue, réessaie."));
+    }
+    voicePending.clear();
+  });
+
+  return child;
+}
+
+function runVoicePreviewSerialized(voiceId, text, outFile) {
+  const task = () =>
+    new Promise((resolve, reject) => {
+      const child = ensureVoiceWorker();
+      const id = voiceReqSeq++;
+      const timer = setTimeout(() => {
+        if (voicePending.has(id)) {
+          voicePending.delete(id);
+          stopVoiceWorker();
+          reject(new Error("Délai dépassé lors de la synthèse vocale."));
+        }
+      }, 95000);
+      voicePending.set(id, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
+      child.stdin.write(JSON.stringify({ id, voiceId, text, out: outFile }) + "\n");
+    });
+  const next = voiceQueue.then(task, task);
+  voiceQueue = next.catch(() => {});
+  return next;
 }
 
 function runPythonCapture(args) {
@@ -505,13 +586,17 @@ const server = http.createServer(async (req, res) => {
       const raw = await readBodyBuffer(req);
       const { voiceId, text } = JSON.parse(raw.toString("utf8"));
       const phrase = (text || "").trim() || "Attends une seconde ! Tu vas jamais croire ce qui vient de se passer dans cette histoire complètement folle !";
-      const safeId = String(voiceId || "yves_fr").replace(/[^a-zA-Z0-9_-]/g, "_");
-      const hash = crypto.createHash("md5").update(`${safeId}|${phrase}|${Date.now()}`).digest("hex").slice(0, 12);
-      const outName = `prev_${safeId}_${hash}.wav`;
+      const safeId = String(voiceId || "remy_fr").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const refWav = path.join(ASSETS_DIR, "voices", `${safeId}.wav`);
+      const refStamp = fs.existsSync(refWav) ? String(fs.statSync(refWav).mtimeMs) : (fs.existsSync(VOICE_REF) ? String(fs.statSync(VOICE_REF).mtimeMs) : "0");
+      const cacheKey = crypto.createHash("md5").update(`v2|${safeId}|${phrase}|${refStamp}`).digest("hex").slice(0, 14);
+      const outName = `prev_${safeId}_${cacheKey}.wav`;
       const outFile = path.join(PREVIEW_DIR, outName);
-      const rawOut = await runPythonCapture([VOICE_LIB_PY, "preview", "--voice-id", safeId, "--text", phrase, "--out", outFile]);
-      const lines = rawOut.split(/\r?\n/).filter(Boolean);
-      const parsed = JSON.parse(lines[lines.length - 1]);
+
+      if (fs.existsSync(outFile) && fs.statSync(outFile).size > 2048) {
+        return sendJson(res, 200, { ok: true, audioUrl: `/media/voice-preview/${encodeURIComponent(outName)}`, elapsedSec: 0.01, cached: true });
+      }
+      const parsed = await runVoicePreviewSerialized(safeId, phrase, outFile);
       return sendJson(res, 200, { ok: true, audioUrl: `/media/voice-preview/${encodeURIComponent(outName)}`, elapsedSec: parsed.elapsedSec });
     }
 

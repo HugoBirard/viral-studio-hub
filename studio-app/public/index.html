@@ -542,6 +542,7 @@
     let upgradeTargetVoiceId = null;
     let fishLoadedOnce = false;
     let fishResults = [];
+    let previewBusy = false;
     let activeStyleId = "claude-avatar";
     let scenes = [];
 
@@ -662,6 +663,15 @@
     }
 
     async function previewVoice(voiceId, customText, btnId) {
+      if (previewBusy) {
+        const libLbl = document.getElementById("libAudioLabel");
+        if (libLbl) {
+          libLbl.textContent = "⏳ Une synthèse vocale est déjà en cours, attends la fin (quelques secondes)…";
+          libLbl.style.color = "#f59e0b";
+        }
+        return;
+      }
+      previewBusy = true;
       const btn = btnId ? document.getElementById(btnId) : null;
       const oldLabel = btn ? btn.textContent : "";
       const v = voices.find(x => x.id === voiceId);
@@ -669,7 +679,12 @@
 
       if (btn) { btn.disabled = true; btn.textContent = v?.engine === "chatterbox" ? "⏳ RTX…" : "⏳ …"; }
       const libLbl = document.getElementById("libAudioLabel");
-      if (libLbl) libLbl.textContent = `⏳ Génération de l'aperçu : ${v ? v.emoji + " " + v.name : voiceId}…`;
+      if (libLbl) {
+        libLbl.style.color = "#f59e0b";
+        libLbl.textContent = v?.engine === "chatterbox"
+          ? `⏳ Synthèse RTX 5060 : ${v.emoji} ${v.name} (1re fois ~20 s, puis ~2-3 s)…`
+          : `⏳ Génération : ${v ? v.emoji + " " + v.name : voiceId}…`;
+      }
 
       try {
         const res = await fetch("/api/voices/preview", {
@@ -681,7 +696,8 @@
         if (!res.ok || !data.ok) throw new Error(data.error || "Erreur synthèse");
 
         const url = data.audioUrl + "?t=" + Date.now();
-        const labelText = `${v ? v.emoji + " " + v.name : voiceId} (${data.elapsedSec} s)`;
+        const speedTag = data.cached ? "instantané • cache" : `${data.elapsedSec} s`;
+        const labelText = `${v ? v.emoji + " " + v.name : voiceId} (${speedTag})`;
 
         const inCreate = !document.getElementById("tab-create").classList.contains("hidden");
         if (inCreate) {
@@ -698,9 +714,12 @@
           la.play().catch(() => {});
         }
       } catch (err) {
-        alert("Erreur lors du test vocal : " + err.message);
-        if (libLbl) libLbl.textContent = "❌ " + err.message;
+        if (libLbl) {
+          libLbl.textContent = "❌ Erreur synthèse : " + err.message;
+          libLbl.style.color = "#f87171";
+        }
       } finally {
+        previewBusy = false;
         if (btn) { btn.disabled = false; btn.textContent = oldLabel; }
       }
     }
