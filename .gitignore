@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 out/
 _audio_build/
+_webview_profile/
 assets/
 public/audio/
 public/uploads/

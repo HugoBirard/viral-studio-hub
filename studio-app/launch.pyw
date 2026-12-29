@@ -1,8 +1,9 @@
 """
 Viral Studio Hub — Fenêtre d'application native Windows (pywebview / WebView2).
 - Démarre le serveur local Node.js en arrière-plan (port 3456) si besoin
-- Définit un AppUserModelID dédié (HugoBirard.ViralStudioHub) + icône HD native + barre de titre sombre
-- S'affiche dans le dock (Seelen UI / barre des tâches) avec son propre logo Viral Studio Hub (pas Edge !)
+- Redirige stdout/stderr proprement sous pythonw.exe (zéro crash silencieux)
+- Applique un AppUserModelID dédié (HugoBirard.ViralStudioHub) sur le processus ET la fenêtre
+  ainsi que l'icône HD native + barre de titre sombre (100 % thread-safe Win32)
 """
 
 from __future__ import annotations
@@ -12,7 +13,10 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
+import threading
 import time
+import traceback
 import webbrowser
 from pathlib import Path
 
@@ -20,6 +24,19 @@ PORT = 3456
 URL = f"http://localhost:{PORT}"
 APP_UMID = "HugoBirard.ViralStudioHub"
 APP_TITLE = "Viral Studio Hub"
+
+
+def setup_logging(app_dir: Path) -> None:
+    """Under pythonw.exe sys.stdout/stderr are None; redirect them safely to a log file."""
+    log_dir = app_dir / "_audio_build"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_file = log_dir / "launcher.log"
+    if sys.stdout is None or sys.stderr is None:
+        fh = open(log_file, "a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = fh
+        if sys.stderr is None:
+            sys.stderr = fh
 
 
 def is_server_listening() -> bool:
@@ -59,54 +76,47 @@ def ensure_server(app_dir: Path, server_js: Path) -> None:
             break
 
 
-def apply_windows_branding(window, ico_path: Path) -> None:
-    """Apply dark titlebar + HD icon (WinForms + Win32 WM_SETICON) to the native window."""
+def apply_win32_window_branding(ico_path: Path) -> None:
+    """Pure thread-safe Win32 branding: dark titlebar + HD icon + foreground focus."""
     if os.name != "nt":
         return
-    try:
-        # 1. Set WinForms Form.Icon directly if available
-        if ico_path.is_file():
-            try:
-                import System.Drawing  # type: ignore
+    user32 = ctypes.windll.user32
+    dwmapi = ctypes.windll.dwmapi
 
-                native = getattr(window, "native", None)
-                if native is not None:
-                    native.Icon = System.Drawing.Icon(str(ico_path))
-            except Exception:
-                pass
-
-        # 2. Locate HWND and apply WM_SETICON (BIG + SMALL) + Dark Titlebar (DWMWA 20)
-        user32 = ctypes.windll.user32
-        dwmapi = ctypes.windll.dwmapi
-        hwnd = 0
-        native = getattr(window, "native", None)
-        if native is not None and hasattr(native, "Handle"):
-            try:
-                hwnd = int(native.Handle.ToInt64())
-            except Exception:
-                hwnd = 0
-        if not hwnd:
-            for _ in range(20):
-                hwnd = user32.FindWindowW(None, APP_TITLE)
-                if hwnd:
-                    break
-                time.sleep(0.1)
-
+    hwnd = 0
+    for _ in range(50):
+        hwnd = user32.FindWindowW(None, APP_TITLE)
         if hwnd:
-            # Dark mode titlebar (Windows 10 2004+ / Windows 11)
-            val = ctypes.c_int(1)
-            dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+            break
+        time.sleep(0.1)
+    if not hwnd:
+        return
 
-            if ico_path.is_file():
-                IMAGE_ICON = 1
-                LR_LOADFROMFILE = 0x0010
-                WM_SETICON = 0x0080
-                h_big = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 256, 256, LR_LOADFROMFILE)
-                h_small = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
-                if h_big:
-                    user32.SendMessageW(hwnd, WM_SETICON, 1, h_big)
-                if h_small:
-                    user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
+    try:
+        # Dark titlebar (Windows 10/11)
+        val = ctypes.c_int(1)
+        dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass
+
+    try:
+        if ico_path.is_file():
+            IMAGE_ICON = 1
+            LR_LOADFROMFILE = 0x0010
+            WM_SETICON = 0x0080
+            h_big = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 256, 256, LR_LOADFROMFILE)
+            h_small = user32.LoadImageW(0, str(ico_path), IMAGE_ICON, 32, 32, LR_LOADFROMFILE)
+            if h_big:
+                user32.SendMessageW(hwnd, WM_SETICON, 1, h_big)
+            if h_small:
+                user32.SendMessageW(hwnd, WM_SETICON, 0, h_small)
+    except Exception:
+        pass
+
+    try:
+        SW_SHOW = 5
+        user32.ShowWindow(hwnd, SW_SHOW)
+        user32.SetForegroundWindow(hwnd)
     except Exception:
         pass
 
@@ -137,6 +147,8 @@ def main() -> None:
     server_js = script_dir / "server.mjs"
     ico_path = script_dir / "viral-studio.ico"
 
+    setup_logging(app_dir)
+
     if not server_js.is_file():
         return
 
@@ -148,8 +160,22 @@ def main() -> None:
 
     ensure_server(app_dir, server_js)
 
+    # If a Viral Studio Hub window is already open, just bring it to front!
+    if os.name == "nt":
+        try:
+            existing = ctypes.windll.user32.FindWindowW(None, APP_TITLE)
+            if existing:
+                ctypes.windll.user32.ShowWindow(existing, 9)  # SW_RESTORE
+                ctypes.windll.user32.SetForegroundWindow(existing)
+                return
+        except Exception:
+            pass
+
     try:
         import webview  # type: ignore
+
+        profile_dir = app_dir / "_webview_profile"
+        profile_dir.mkdir(parents=True, exist_ok=True)
 
         win = webview.create_window(
             APP_TITLE,
@@ -159,9 +185,10 @@ def main() -> None:
             min_size=(960, 640),
             background_color="#0e0e11",
         )
-        win.events.shown += lambda: apply_windows_branding(win, ico_path)
-        webview.start(gui="edgechromium", private_mode=False)
+        threading.Thread(target=apply_win32_window_branding, args=(ico_path,), daemon=True).start()
+        webview.start(gui="edgechromium", private_mode=False, storage_path=str(profile_dir))
     except Exception:
+        traceback.print_exc()
         open_fallback_browser()
 
 
