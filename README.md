@@ -61,8 +61,8 @@
 
 ### 1. Installer la partie Remotion (60 fps)
 ```powershell
-git clone https://github.com/HugoBirard/video-creator.git
-cd video-creator
+git clone https://github.com/HugoBirard/viral-studio-hub.git
+cd viral-studio-hub
 npm install
 ```
 
