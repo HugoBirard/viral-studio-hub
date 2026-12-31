@@ -1,0 +1,74 @@
+{
+  "episodeId": "claude-style-demo",
+  "brand": "HISTOIRES VRAIES",
+  "themeId": "claudeCream",
+  "captionPosition": "top",
+  "showMascot": true,
+  "scenes": [
+    {
+      "id": "scene_01",
+      "mood": "shocked",
+      "headline": "L'erreur la plus chère de l'aviation",
+      "visual": {
+        "type": "boarding_pass",
+        "props": {
+          "airline": "AMERICAN AIRLINES",
+          "year": "1987",
+          "title": "AAirpass À VIE",
+          "subtitle": "Vols illimités en 1re Classe • Monde entier",
+          "price": "250 000 $",
+          "holder": "S. ROTHSTEIN"
+        }
+      },
+      "text": "En mille neuf cent quatre-vingt-sept, American Airlines a vendu un pass avion illimité à vie en première classe pour deux cent cinquante mille dollars !"
+    },
+    {
+      "id": "scene_02",
+      "mood": "celebrate",
+      "headline": "Un rythme complètement fou",
+      "visual": {
+        "type": "counter",
+        "props": {
+          "badge": "EN 21 ANS",
+          "target": 10000,
+          "prefix": "+",
+          "suffix": " VOLS",
+          "label": "en première classe dans le monde entier"
+        }
+      },
+      "text": "En vingt et un ans, un seul banquier de Chicago a pris plus de dix mille vols et accumulé trente millions de miles gratuits !"
+    },
+    {
+      "id": "scene_03",
+      "mood": "shocked",
+      "headline": "La facture finale",
+      "visual": {
+        "type": "bar_compare",
+        "props": {
+          "title": "PAYÉ VS COÛT RÉEL",
+          "leftVal": "250 000 $",
+          "leftLabel": "Prix du pass",
+          "rightVal": "21 000 000 $",
+          "rightLabel": "Coût réel",
+          "multiplier": "×84 PLUS CHER"
+        }
+      },
+      "text": "Quand la compagnie fait les comptes, il leur a coûté vingt et un millions de dollars ! Ils ont annulé son pass directement à l'aéroport."
+    },
+    {
+      "id": "scene_04",
+      "mood": "happy",
+      "headline": "À toi de trancher !",
+      "visual": {
+        "type": "verdict",
+        "props": {
+          "opt1": "GÉNIE",
+          "desc1": "Il a juste suivi le contrat",
+          "opt2": "ABUS TOTAL",
+          "desc2": "Annulation méritée"
+        }
+      },
+      "text": "Note un en commentaire si c'est un génie, ou deux si la compagnie avait raison d'annuler !"
+    }
+  ]
+}

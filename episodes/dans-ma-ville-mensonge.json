@@ -1,0 +1,68 @@
+{
+  "episodeId": "dans-ma-ville-mensonge",
+  "brand": "DANS MA VILLE",
+  "themeId": "cityDay",
+  "voiceId": "remy_fr",
+  "captionPosition": "top",
+  "showMascot": true,
+  "scenes": [
+    {
+      "id": "scene_01",
+      "mood": "shocked",
+      "headline": "Règle n°1",
+      "visual": {
+        "type": "mini_city",
+        "props": {
+          "rule": "DANS MA VILLE, CHAQUE MENSONGE TE FAIT RÉTRÉCIR DE 5 CM"
+        }
+      },
+      "text": "Dans ma ville, chaque fois que tu dis un mensonge, tu rétrécis instantanément de cinq centimètres !"
+    },
+    {
+      "id": "scene_02",
+      "mood": "thinking",
+      "headline": "Le chaos au quotidien",
+      "visual": {
+        "type": "notifications",
+        "props": {
+          "items": [
+            {
+              "icon": "📏",
+              "title": "« J'arrive dans 5 minutes ! »",
+              "body": "Paf : moins cinq centimètres directs.",
+              "tag": "-5 CM"
+            },
+            {
+              "icon": "💼",
+              "title": "Entretien d'embauche",
+              "body": "Le candidat disparaît sous la table.",
+              "tag": "-40 CM"
+            },
+            {
+              "icon": "🏛️",
+              "title": "Les politiciens",
+              "body": "On les cherche à la loupe.",
+              "tag": "INVISIBLES"
+            }
+          ]
+        }
+      },
+      "text": "Un simple « j'arrive dans cinq minutes » et tu perds cinq centimètres. En entretien d'embauche, les gens disparaissent carrément sous la table !"
+    },
+    {
+      "id": "scene_03",
+      "mood": "celebrate",
+      "headline": "Et toi ?",
+      "visual": {
+        "type": "verdict",
+        "props": {
+          "opt1": "1m80+",
+          "desc1": "Honnête à 100 %",
+          "opt2": "12 CM",
+          "desc2": "Je dors dans une boîte à chaussures"
+        }
+      },
+      "text": "Sois honnête : combien de centimètres tu mesurerais aujourd'hui dans cette ville ? Dis-le en commentaire !"
+    }
+  ]
+}

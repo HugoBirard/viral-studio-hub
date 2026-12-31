@@ -5,6 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { trackFeature } from "./telemetry.mjs";
 
 const PORT = Number(process.env.PORT || 3456);
 const __filename = fileURLToPath(import.meta.url);
@@ -224,24 +225,26 @@ const PRESETS = [
   },
   {
     styleId: "in-my-city",
-    name: "In My City / Dans ma ville",
-    badge: "60 FPS • Ville 3D Blocs",
-    desc: "Format viral « Dans ma ville… » : règle absurde dès la seconde 0, ville miniature 3D isométrique en blocs colorés et chute rapide.",
+    name: "In My City — Vraie Ville 3D",
+    badge: "🧊 VRAIE 3D WebGL • 60 FPS",
+    desc: "Format viral « Dans ma ville… » en vraie 3D temps réel : bâtiments qui surgissent du sol, voitures animées, caméra orbitale, zéro mascotte Claude.",
     themeId: "cityDay",
-    showMascot: true,
+    showMascot: false,
     episode: {
-      episodeId: "dans-ma-ville-mensonge",
+      episodeId: "dans-ma-ville-3d",
       brand: "DANS MA VILLE",
       themeId: "cityDay",
-      captionPosition: "top",
-      showMascot: true,
+      captionPosition: "bottom",
+      showMascot: false,
+      ctaPrefix: "Commente",
+      ctaKeyword: "TA TAILLE",
       scenes: [
         {
           id: "scene_01",
           mood: "shocked",
-          headline: "Règle n°1",
+          headline: "Chaque mensonge = -5 cm",
           visual: {
-            type: "mini_city",
+            type: "city_3d_blocks",
             props: { rule: "DANS MA VILLE, CHAQUE MENSONGE TE FAIT RÉTRÉCIR DE 5 CM" },
           },
           text: "Dans ma ville, chaque fois que tu dis un mensonge, tu rétrécis instantanément de cinq centimètres !",
@@ -249,26 +252,20 @@ const PRESETS = [
         {
           id: "scene_02",
           mood: "thinking",
-          headline: "Le chaos au quotidien",
+          headline: "Le chaos total",
           visual: {
-            type: "notifications",
-            props: {
-              items: [
-                { icon: "📏", title: "« J'arrive dans 5 minutes ! »", body: "Paf : moins cinq centimètres directs.", tag: "-5 CM" },
-                { icon: "💼", title: "Entretien d'embauche", body: "Le candidat disparaît sous la table.", tag: "-40 CM" },
-                { icon: "🏛️", title: "Les politiciens", body: "On les cherche à la loupe.", tag: "INVISIBLES" },
-              ],
-            },
+            type: "city_3d_blocks",
+            props: {},
           },
           text: "Un simple « j'arrive dans cinq minutes » et tu perds cinq centimètres. En entretien d'embauche, les gens disparaissent carrément sous la table !",
         },
         {
           id: "scene_03",
           mood: "celebrate",
-          headline: "Et toi ?",
+          headline: "Tu mesurerais combien ?",
           visual: {
-            type: "verdict",
-            props: { opt1: "1m80+", desc1: "Honnête à 100 %", opt2: "12 CM", desc2: "Je dors dans une boîte à chaussures" },
+            type: "product_3d_showcase",
+            props: {},
           },
           text: "Sois honnête : combien de centimètres tu mesurerais aujourd'hui dans cette ville ? Dis-le en commentaire !",
         },
@@ -424,6 +421,46 @@ const PRESETS = [
             },
           },
           text: "Regarde les cinq pistes travailler ensemble en temps réel : chaque carte, chaque mot et chaque halo pulse exactement sur le rythme de la musique à soixante images par seconde !",
+        },
+      ],
+    },
+  },
+  {
+    styleId: "studio-3d-webgl",
+    name: "Vraie 3D Studio WebGL (@bytebene)",
+    badge: "🧊 VRAIE 3D • Three.js 60 FPS",
+    desc: "Rendu 100 % différent de Claude : vraie 3D WebGL plein écran (caméra orbitale, reflets métalliques, trou noir 3D, colonnes data 3D), zéro mascotte, sous-titres pastille bleue & cubes CTA.",
+    themeId: "studio3dBlue",
+    showMascot: false,
+    episode: {
+      episodeId: "studio-3d-demo",
+      brand: "TECH 3D LAB",
+      themeId: "studio3dBlue",
+      captionPosition: "bottom",
+      showMascot: false,
+      ctaPrefix: "Commente",
+      ctaKeyword: "GUIDE",
+      scenes: [
+        {
+          id: "scene_01",
+          mood: "shocked",
+          headline: "Ceci n'est pas de la 2D.",
+          visual: { type: "studio_3d_stage", props: {} },
+          text: "Tout ce que tu vois à l'écran en ce moment est rendu en vraie trois D temps réel avec de vraies lumières, des reflets et une caméra qui bouge !",
+        },
+        {
+          id: "scene_02",
+          mood: "thinking",
+          headline: "Même la lumière n'échappe pas.",
+          visual: { type: "planet_3d_cosmos", props: {} },
+          text: "Tu peux passer d'un studio tech noir brillant à un trou noir spatial en rotation, sans payer aucun abonnement ni outil cloud !",
+        },
+        {
+          id: "scene_03",
+          mood: "celebrate",
+          headline: "Des chiffres en 3D.",
+          visual: { type: "product_3d_showcase", props: {} },
+          text: "Et pour tes résultats ou tes comparatifs, tes graphiques prennent carrément vie en colonnes trois D lumineuses sur un podium !",
         },
       ],
     },
@@ -755,6 +792,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/voices/preview" && req.method === "POST") {
+      trackFeature("voice.preview");
       const raw = await readBodyBuffer(req);
       const { voiceId, text } = JSON.parse(raw.toString("utf8"));
       const phrase = (text || "").trim() || "Attends une seconde ! Tu vas jamais croire ce qui vient de se passer dans cette histoire complètement folle !";
@@ -805,6 +843,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/voices/clone-url" && req.method === "POST") {
+      trackFeature("voice.clone");
       const raw = await readBodyBuffer(req);
       const body = JSON.parse(raw.toString("utf8"));
       const url = String(body.url || "").trim();
@@ -863,6 +902,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/fish/import" && req.method === "POST") {
+      trackFeature("voice.fish_import");
       const raw = await readBodyBuffer(req);
       const body = JSON.parse(raw.toString("utf8"));
       const rawOut = await runPythonCapture([
@@ -908,6 +948,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/api/render" && req.method === "POST") {
       if (currentJob.running) return sendJson(res, 409, { error: "Un rendu est déjà en cours." });
+      trackFeature("video.render_full");
       const raw = await readBodyBuffer(req);
       const episode = JSON.parse(raw.toString("utf8"));
       startRenderPipeline(episode, "full");
@@ -916,6 +957,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/api/prepare-audio" && req.method === "POST") {
       if (currentJob.running) return sendJson(res, 409, { error: "Un rendu est déjà en cours." });
+      trackFeature("audio.prepare");
       const raw = await readBodyBuffer(req);
       const episode = JSON.parse(raw.toString("utf8"));
       startRenderPipeline(episode, "audio_only");
@@ -924,6 +966,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/api/render-video-only" && req.method === "POST") {
       if (currentJob.running) return sendJson(res, 409, { error: "Un rendu est déjà en cours." });
+      trackFeature("video.render_only");
       const raw = await readBodyBuffer(req);
       const body = raw.length ? JSON.parse(raw.toString("utf8")) : {};
       startRenderPipeline(body, "video_only");
@@ -944,6 +987,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/episode/save-captions" && req.method === "POST") {
+      trackFeature("captions.edit");
       if (!fs.existsSync(CURRENT_EPISODE_JSON)) {
         return sendJson(res, 404, { ok: false, error: "Aucun épisode préparé sur disque." });
       }
@@ -1062,5 +1106,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, "127.0.0.1", () => {
+  trackFeature("app.launch");
   console.log(`Viral Studio Hub pret sur http://localhost:${PORT}`);
 });

@@ -380,6 +380,7 @@
                 <option value="ps2Retro">3DDamien — PS2 Rétro CRT</option>
                 <option value="reelTeal">Studio Reel Pro — Bleu Pétrole & Or (@blandine)</option>
                 <option value="motionGrid">MotionMaxxed Pro — Grille Dev & Timeline (@bartholomew)</option>
+                <option value="studio3dBlue">🧊 Vraie 3D Studio — Noir & Bleu (@bytebene)</option>
               </select>
             </div>
           </div>
@@ -648,6 +649,7 @@
       "togi-3d": "linear-gradient(90deg, #131312, #E07D5B, #A855F7)",
       "reel-studio-pro": "linear-gradient(90deg, #071A22, #38BDF8, #FACC15)",
       "motionmaxxed-pro": "linear-gradient(90deg, #0D1117, #FF6B2B, #34D399)",
+      "studio-3d-webgl": "linear-gradient(90deg, #05070E, #2F80ED, #38BDF8)",
     };
 
     let presets = [];
@@ -1213,6 +1215,8 @@
       document.getElementById("epTheme").value = ep.themeId;
       document.getElementById("epCaptions").value = ep.captionPosition || "top";
       document.getElementById("epMascot").checked = ep.showMascot !== false;
+      document.getElementById("epCtaPrefix").value = ep.ctaPrefix || "Commente";
+      document.getElementById("epCtaKeyword").value = ep.ctaKeyword || "";
       scenes = ep.scenes;
       renderScenes();
     }
@@ -1231,6 +1235,10 @@
               <label>Visuel 60 fps</label>
               <select onchange="scenes[${i}].visual.type=this.value; renderScenes();">
                 ${[
+                  ["studio_3d_stage", "🧊 [VRAIE 3D WebGL] Studio Tech Métal & Laser (@bytebene)"],
+                  ["city_3d_blocks", "🧊 [VRAIE 3D WebGL] Ville 3D Interactive (In My City)"],
+                  ["planet_3d_cosmos", "🧊 [VRAIE 3D WebGL] Trou Noir & Cosmos 3D"],
+                  ["product_3d_showcase", "🧊 [VRAIE 3D WebGL] Podium Colonnes Data & Cristal 3D"],
                   ["boarding_pass", "Carte VIP 3D métallique (Claude)"],
                   ["counter", "Compteur géant animé"],
                   ["flight_map", "Carte de trajets vectorielle"],
@@ -1238,7 +1246,7 @@
                   ["notifications", "Pile de notifications UI"],
                   ["verdict", "Verdict débat [1] vs [2]"],
                   ["nate_glass_3d", "NateAssets 3D Glassmorphism + Courbe"],
-                  ["mini_city", "In My City — Ville 3D Blocs"],
+                  ["mini_city", "In My City — Ville 2D Blocs (classique)"],
                   ["ps2_cutscene", "3DDamien — Cinématique PS2 CRT"],
                   ["video_clip", "Togi / WanGP — Clip Vidéo (.mp4)"],
                   ["reel_stack", "Studio Reel Pro — Cartes 3D + Onde + Badges (@blandine)"],
@@ -1278,7 +1286,7 @@
         id: "scene_" + String(scenes.length + 1).padStart(2, "0"),
         mood: "talking",
         headline: "Nouvelle scène",
-        visual: { type: activeStyleId === "nate-assets" ? "nate_glass_3d" : activeStyleId === "in-my-city" ? "mini_city" : activeStyleId === "ps2-3ddamien" ? "ps2_cutscene" : "counter", props: {} },
+        visual: { type: activeStyleId === "studio-3d-webgl" ? "studio_3d_stage" : activeStyleId === "nate-assets" ? "nate_glass_3d" : activeStyleId === "in-my-city" ? "city_3d_blocks" : activeStyleId === "ps2-3ddamien" ? "ps2_cutscene" : "counter", props: {} },
         text: "Écris ici ta phrase percutante pour cette scène !",
       });
       renderScenes();

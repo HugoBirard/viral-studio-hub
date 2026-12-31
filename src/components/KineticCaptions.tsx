@@ -12,6 +12,7 @@ interface KineticCaptionsProps {
   words: WordTiming[];
   theme: ThemePalette;
   position?: "top" | "bottom";
+  variant?: "claude" | "cinema3d";
 }
 
 interface Chunk {
@@ -57,6 +58,7 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
   words,
   theme,
   position = "top",
+  variant = "claude",
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -86,19 +88,21 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
     config: { damping: 14, stiffness: 260, mass: 0.5 },
   });
 
+  const is3D = variant === "cinema3d";
+
   return (
     <div
       style={{
         position: "absolute",
-        left: 64,
-        right: 64,
-        top: position === "top" ? 215 : undefined,
-        bottom: position === "bottom" ? 310 : undefined,
+        left: 56,
+        right: 56,
+        top: is3D ? (position === "top" ? 310 : undefined) : (position === "top" ? 215 : undefined),
+        bottom: is3D ? (position === "bottom" ? 235 : undefined) : (position === "bottom" ? 310 : undefined),
         display: "flex",
         flexWrap: "wrap",
         justifyContent: "center",
         alignItems: "center",
-        gap: "12px 16px",
+        gap: is3D ? "10px 14px" : "12px 16px",
         transform: `translateY(${interpolate(enterSpring, [0, 1], [16, 0])}px)`,
         opacity: enterSpring,
         zIndex: 30,
@@ -107,6 +111,34 @@ export const KineticCaptions: React.FC<KineticCaptionsProps> = ({
       {activeChunk.words.map((w, idx) => {
         const isActive = idx === activeIdx;
         const isUpcoming = idx > activeIdx;
+
+        if (is3D) {
+          return (
+            <span
+              key={`${w.start}-${idx}`}
+              style={{
+                display: "inline-block",
+                fontFamily: "'Segoe UI', 'Inter', system-ui, sans-serif",
+                fontWeight: 900,
+                fontSize: 56,
+                lineHeight: 1.08,
+                letterSpacing: "-0.025em",
+                textTransform: "uppercase",
+                color: "#FFFFFF",
+                opacity: isUpcoming ? 0.45 : 1,
+                padding: isActive ? "8px 20px" : "8px 6px",
+                borderRadius: 14,
+                background: isActive ? theme.accent : "rgba(5, 8, 16, 0.42)",
+                border: isActive ? "2px solid rgba(255,255,255,0.28)" : "2px solid transparent",
+                transform: isActive ? `scale(${0.94 + 0.12 * wordPop})` : "scale(1)",
+                textShadow: isActive ? "0 4px 18px rgba(0,0,0,0.45)" : "0 6px 24px rgba(0,0,0,0.85)",
+                boxShadow: isActive ? `0 12px 32px ${theme.accentSoft}, 0 6px 20px rgba(0,0,0,0.55)` : "none",
+              }}
+            >
+              {w.text}
+            </span>
+          );
+        }
 
         return (
           <span

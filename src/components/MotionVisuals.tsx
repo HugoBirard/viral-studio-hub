@@ -17,7 +17,11 @@ export interface VisualSpec {
     | "video_clip"
     | "reel_stack"
     | "daw_timeline"
-    | "photo_card";
+    | "photo_card"
+    | "studio_3d_stage"
+    | "city_3d_blocks"
+    | "planet_3d_cosmos"
+    | "product_3d_showcase";
   props?: Record<string, any>;
 }
 
