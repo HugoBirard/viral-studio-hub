@@ -206,13 +206,13 @@ function buildStudio3DStage(
 
   return (tGlobal: number, tLocal: number, enter: number, pulse: number) => {
     const camAngle = Math.sin(tGlobal * 0.42) * 0.48;
-    const camDist = 9.4 - enter * 1.15 - Math.sin(tLocal * 0.5) * 0.45;
+    const camDist = 13.8 - enter * 1.4 - Math.sin(tLocal * 0.5) * 0.55;
     camera.position.set(
       Math.sin(camAngle) * camDist,
-      1.35 + Math.cos(tGlobal * 0.55) * 0.35,
+      1.9 + Math.cos(tGlobal * 0.55) * 0.4,
       Math.cos(camAngle) * camDist
     );
-    camera.lookAt(0, 0.1, 0);
+    camera.lookAt(0, -0.1, 0);
 
     const scale = 0.25 + 0.75 * enter + pulse * 0.06;
     heroGroup.scale.setScalar(scale);
@@ -371,10 +371,10 @@ function buildCity3DBlocks(
   });
 
   return (tGlobal: number, _tLocal: number, enter: number, pulse: number) => {
-    const orbit = 0.62 + Math.sin(tGlobal * 0.32) * 0.38;
-    const dist = 14.5 - enter * 1.4;
-    camera.position.set(Math.sin(orbit) * dist, 9.8 + Math.sin(tGlobal * 0.45) * 0.8, Math.cos(orbit) * dist);
-    camera.lookAt(0, 1.35, 0);
+    const orbit = 0.68 + Math.sin(tGlobal * 0.32) * 0.38;
+    const dist = 21.5 - enter * 1.8;
+    camera.position.set(Math.sin(orbit) * dist, 14.5 + Math.sin(tGlobal * 0.45) * 0.9, Math.cos(orbit) * dist);
+    camera.lookAt(0, 1.0, 0);
 
     buildings.forEach((b) => {
       const progress = Math.max(0.05, Math.min(1, (enter - b.delay) / (1 - b.delay)));
@@ -398,7 +398,7 @@ function buildPlanet3DCosmos(
   camera: THREE.PerspectiveCamera,
   theme: ThemePalette
 ) {
-  const accent = new THREE.Color(theme.accent || "#F59E0B");
+  const accent = new THREE.Color("#FF9F1C");
   const sec = new THREE.Color(theme.secondaryAccent || "#38BDF8");
   scene.background = new THREE.Color("#03040a");
 
@@ -494,8 +494,8 @@ function buildPlanet3DCosmos(
 
   return (tGlobal: number, _tLocal: number, enter: number, pulse: number) => {
     const camAngle = Math.sin(tGlobal * 0.36) * 0.38;
-    const dist = 10.6 - enter * 1.3;
-    camera.position.set(Math.sin(camAngle) * dist, 1.45 + Math.cos(tGlobal * 0.5) * 0.4, Math.cos(camAngle) * dist);
+    const dist = 15.2 - enter * 1.4;
+    camera.position.set(Math.sin(camAngle) * dist, 2.0 + Math.cos(tGlobal * 0.5) * 0.45, Math.cos(camAngle) * dist);
     camera.lookAt(0, 0, 0);
 
     system.scale.setScalar(0.35 + 0.65 * enter + pulse * 0.05);
@@ -591,9 +591,9 @@ function buildProduct3DShowcase(
 
   return (tGlobal: number, _tLocal: number, enter: number, pulse: number) => {
     const angle = -0.35 + Math.sin(tGlobal * 0.4) * 0.42;
-    const dist = 10.2 - enter * 1.0;
-    camera.position.set(Math.sin(angle) * dist, 2.2 + Math.cos(tGlobal * 0.5) * 0.35, Math.cos(angle) * dist);
-    camera.lookAt(0, 0.55, 0);
+    const dist = 15.8 - enter * 1.2;
+    camera.position.set(Math.sin(angle) * dist, 3.0 + Math.cos(tGlobal * 0.5) * 0.4, Math.cos(angle) * dist);
+    camera.lookAt(0, 0.85, 0);
 
     bars.forEach((b) => {
       const delay = b.idx * 0.08;
