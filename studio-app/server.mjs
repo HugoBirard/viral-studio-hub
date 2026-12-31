@@ -8,6 +8,84 @@ import { spawn } from "node:child_process";
 import { trackFeature } from "./telemetry.mjs";
 
 const PORT = Number(process.env.PORT || 3456);
+const SESSION_TOKEN = crypto.randomBytes(32).toString("hex");
+const ALLOWED_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const ALLOWED_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const ALLOWED_MEDIA_EXTS = new Set([".mp4", ".webm", ".mov", ".png", ".jpg", ".jpeg", ".webp", ".wav", ".mp3"]);
+const ALLOWED_AUDIO_UPLOAD_EXTS = new Set([".wav", ".mp3", ".m4a", ".ogg", ".flac", ".aac", ".webm", ".mp4", ".mov"]);
+const BINARY_UPLOAD_ROUTES = new Set([
+  "/api/upload-media",
+  "/api/upload-voice",
+  "/api/voices/add-custom",
+  "/api/voices/upgrade-clone",
+]);
+const ALLOWED_FISH_DOMAINS = ["fish.audio"];
+const ALLOWED_CLONE_MEDIA_DOMAINS = [
+  "youtube.com",
+  "youtu.be",
+  "instagram.com",
+  "tiktok.com",
+  "soundcloud.com",
+  "vimeo.com",
+  "twitch.tv",
+  "x.com",
+  "twitter.com",
+];
+
+function isValidSessionToken(token) {
+  if (typeof token !== "string") return false;
+  const a = Buffer.from(token, "utf8");
+  const b = Buffer.from(SESSION_TOKEN, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function isSafeId(val) {
+  return typeof val === "string" && SAFE_ID_RE.test(val);
+}
+
+function validateAllowedHttpsUrl(rawUrl, allowedDomains) {
+  const s = String(rawUrl || "").trim();
+  let u;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:") return null;
+  if (u.username || u.password) return null;
+  if (u.port && u.port !== "443") return null;
+  const host = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (!host) return null;
+  const ok = allowedDomains.some((d) => host === d || host.endsWith(`.${d}`));
+  return ok ? s : null;
+}
+
+function sanitizeUploadFilename(rawName, allowedExts, fallbackStem = "media") {
+  const base = path.basename(String(rawName || ""));
+  const ext = path.extname(base).toLowerCase();
+  if (!allowedExts.has(ext)) return null;
+  const stemRaw = path.basename(base, path.extname(base));
+  const stem = stemRaw.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || fallbackStem;
+  return `${stem}${ext}`;
+}
+
+function validateEpisodeScenes(episode) {
+  if (!episode || typeof episode !== "object" || !Array.isArray(episode.scenes) || episode.scenes.length === 0) {
+    return "L'épisode doit contenir au moins une scène valide.";
+  }
+  for (const sc of episode.scenes) {
+    if (!sc || typeof sc !== "object" || !isSafeId(String(sc.id || ""))) {
+      return "Identifiant de scène invalide (autorisé : a-z, A-Z, 0-9, _, -, max 64 caractères).";
+    }
+  }
+  if (episode.voiceId !== undefined && episode.voiceId !== null && episode.voiceId !== "" && !isSafeId(String(episode.voiceId))) {
+    return "Identifiant de voix invalide.";
+  }
+  return null;
+}
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -538,21 +616,61 @@ function streamFileRange(req, res, filePath, contentType) {
     return;
   }
   const stat = fs.statSync(filePath);
+  if (!stat.isFile()) {
+    res.writeHead(404);
+    res.end("Not found");
+    return;
+  }
   const range = req.headers.range;
   if (range) {
-    const [sStr, eStr] = range.replace(/bytes=/, "").split("-");
-    const start = parseInt(sStr, 10);
-    const end = eStr ? parseInt(eStr, 10) : stat.size - 1;
+    const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+    if (!m || stat.size === 0) {
+      res.writeHead(416, { "Content-Range": `bytes */${stat.size}` });
+      res.end("Range Not Satisfiable");
+      return;
+    }
+    let start;
+    let end;
+    if (m[1] === "" && m[2] !== "") {
+      const suffix = parseInt(m[2], 10);
+      if (!Number.isInteger(suffix) || suffix <= 0) {
+        res.writeHead(416, { "Content-Range": `bytes */${stat.size}` });
+        res.end("Range Not Satisfiable");
+        return;
+      }
+      start = Math.max(0, stat.size - suffix);
+      end = stat.size - 1;
+    } else {
+      start = parseInt(m[1], 10);
+      end = m[2] !== "" ? parseInt(m[2], 10) : stat.size - 1;
+    }
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start > end || end >= stat.size) {
+      res.writeHead(416, { "Content-Range": `bytes */${stat.size}` });
+      res.end("Range Not Satisfiable");
+      return;
+    }
     res.writeHead(206, {
       "Content-Range": `bytes ${start}-${end}/${stat.size}`,
       "Accept-Ranges": "bytes",
       "Content-Length": end - start + 1,
       "Content-Type": contentType,
     });
-    fs.createReadStream(filePath, { start, end }).pipe(res);
+    const stream = fs.createReadStream(filePath, { start, end });
+    stream.on("error", () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+    res.on("close", () => stream.destroy());
+    stream.pipe(res);
   } else {
     res.writeHead(200, { "Content-Length": stat.size, "Content-Type": contentType });
-    fs.createReadStream(filePath).pipe(res);
+    const stream = fs.createReadStream(filePath);
+    stream.on("error", () => {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+    res.on("close", () => stream.destroy());
+    stream.pipe(res);
   }
 }
 
@@ -599,6 +717,8 @@ async function startRenderPipeline(episode, mode = "full") {
     let safeId = String(episode?.episodeId || "video-custom").replace(/[^a-zA-Z0-9_-]/g, "_");
 
     if (!isVideoOnly) {
+      const sceneErr = validateEpisodeScenes(episode);
+      if (sceneErr) throw new Error(sceneErr);
       const epPath = path.join(REMOTION_DIR, "episodes", `${safeId}.json`);
       fs.mkdirSync(path.dirname(epPath), { recursive: true });
       fs.writeFileSync(epPath, JSON.stringify(episode, null, 2), "utf8");
@@ -745,8 +865,37 @@ function runPythonCapture(args) {
 }
 
 const server = http.createServer(async (req, res) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+
+  const rawHost = String(req.headers.host || "").toLowerCase();
+  if (!ALLOWED_HOSTS.has(rawHost)) {
+    return sendJson(res, 403, { error: "Forbidden host" });
+  }
+
   const urlObj = new URL(req.url, `http://localhost:${PORT}`);
   const p = urlObj.pathname;
+
+  if (p.startsWith("/api/")) {
+    const headerToken = req.headers["x-vsh-token"];
+    const sseToken = p === "/api/render/stream" && req.method === "GET" ? urlObj.searchParams.get("token") : null;
+    if (!isValidSessionToken(headerToken) && !isValidSessionToken(sseToken)) {
+      return sendJson(res, 403, { error: "Token de session manquant ou invalide." });
+    }
+    if (req.method === "POST") {
+      const origin = req.headers.origin;
+      if (origin && !ALLOWED_ORIGINS.has(String(origin).toLowerCase())) {
+        return sendJson(res, 403, { error: "Origine interdite." });
+      }
+      if (!BINARY_UPLOAD_ROUTES.has(p)) {
+        const ct = String(req.headers["content-type"] || "").toLowerCase();
+        if (!ct.startsWith("application/json")) {
+          return sendJson(res, 415, { error: "Content-Type application/json requis." });
+        }
+      }
+    }
+  }
 
   try {
     if (p === "/api/status" && req.method === "GET") {
@@ -781,8 +930,8 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/voices/favorite" && req.method === "POST") {
       const raw = await readBodyBuffer(req);
       const body = JSON.parse(raw.toString("utf8"));
-      const safeId = String(body.voiceId || "").replace(/[^a-zA-Z0-9_-]/g, "_");
-      if (!safeId) return sendJson(res, 400, { ok: false, error: "voiceId requis" });
+      const safeId = String(body.voiceId || "");
+      if (!isSafeId(safeId)) return sendJson(res, 400, { ok: false, error: "voiceId invalide" });
       const favSet = new Set(loadVoiceFavorites());
       const nextFav = typeof body.favorite === "boolean" ? body.favorite : !favSet.has(safeId);
       if (nextFav) favSet.add(safeId);
@@ -796,7 +945,8 @@ const server = http.createServer(async (req, res) => {
       const raw = await readBodyBuffer(req);
       const { voiceId, text } = JSON.parse(raw.toString("utf8"));
       const phrase = (text || "").trim() || "Attends une seconde ! Tu vas jamais croire ce qui vient de se passer dans cette histoire complètement folle !";
-      const safeId = String(voiceId || "remy_fr").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const safeId = String(voiceId || "remy_fr");
+      if (!isSafeId(safeId)) return sendJson(res, 400, { ok: false, error: "voiceId invalide" });
       const refWav = path.join(ASSETS_DIR, "voices", `${safeId}.wav`);
       const refStamp = fs.existsSync(refWav) ? String(fs.statSync(refWav).mtimeMs) : (fs.existsSync(VOICE_REF) ? String(fs.statSync(VOICE_REF).mtimeMs) : "0");
       const cacheKey = crypto.createHash("md5").update(`v2|${safeId}|${phrase}|${refStamp}`).digest("hex").slice(0, 14);
@@ -814,7 +964,8 @@ const server = http.createServer(async (req, res) => {
       const name = urlObj.searchParams.get("name") || "Personnage";
       const emoji = urlObj.searchParams.get("emoji") || "🎭";
       const desc = urlObj.searchParams.get("desc") || "";
-      const fname = path.basename(urlObj.searchParams.get("fileName") || "sample.wav").replace(/[^a-zA-Z0-9._-]/g, "_");
+      const fname = sanitizeUploadFilename(urlObj.searchParams.get("fileName") || "sample.wav", ALLOWED_AUDIO_UPLOAD_EXTS, "sample");
+      if (!fname) return sendJson(res, 400, { ok: false, error: "Extension de fichier audio/vidéo non autorisée." });
       const buf = await readBodyBuffer(req);
       const tmpIn = path.join(ASSETS_DIR, `_custom_${Date.now()}_${fname}`);
       fs.writeFileSync(tmpIn, buf);
@@ -828,8 +979,10 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/voices/upgrade-clone" && req.method === "POST") {
-      const voiceId = String(urlObj.searchParams.get("voiceId") || "").replace(/[^a-zA-Z0-9_-]/g, "_");
-      const fname = path.basename(urlObj.searchParams.get("fileName") || "sample.wav").replace(/[^a-zA-Z0-9._-]/g, "_");
+      const voiceId = String(urlObj.searchParams.get("voiceId") || "");
+      if (!isSafeId(voiceId)) return sendJson(res, 400, { ok: false, error: "voiceId invalide" });
+      const fname = sanitizeUploadFilename(urlObj.searchParams.get("fileName") || "sample.wav", ALLOWED_AUDIO_UPLOAD_EXTS, "sample");
+      if (!fname) return sendJson(res, 400, { ok: false, error: "Extension de fichier audio/vidéo non autorisée." });
       const buf = await readBodyBuffer(req);
       const tmpIn = path.join(ASSETS_DIR, `_clone_${Date.now()}_${fname}`);
       fs.writeFileSync(tmpIn, buf);
@@ -846,14 +999,19 @@ const server = http.createServer(async (req, res) => {
       trackFeature("voice.clone");
       const raw = await readBodyBuffer(req);
       const body = JSON.parse(raw.toString("utf8"));
-      const url = String(body.url || "").trim();
+      const rawUrl = String(body.url || "").trim();
       const startSec = Number(body.startSec || 0);
       const durationSec = Math.min(25, Math.max(4, Number(body.durationSec || 12)));
-      if (!url) return sendJson(res, 400, { error: "Colle d'abord un lien YouTube, Instagram ou TikTok." });
+      if (!rawUrl) return sendJson(res, 400, { error: "Colle d'abord un lien YouTube, Instagram ou TikTok." });
+      const url = validateAllowedHttpsUrl(rawUrl, ALLOWED_CLONE_MEDIA_DOMAINS);
+      if (!url) {
+        return sendJson(res, 400, { error: "URL non autorisée : seul https:// depuis YouTube, Instagram, TikTok, SoundCloud, Vimeo, Twitch ou X est accepté." });
+      }
 
       let pyArgs;
       if (body.targetVoiceId) {
-        const safeId = String(body.targetVoiceId).replace(/[^a-zA-Z0-9_-]/g, "_");
+        const safeId = String(body.targetVoiceId);
+        if (!isSafeId(safeId)) return sendJson(res, 400, { error: "targetVoiceId invalide." });
         pyArgs = [
           VOICE_LIB_PY,
           "clone-url-upgrade",
@@ -905,6 +1063,10 @@ const server = http.createServer(async (req, res) => {
       trackFeature("voice.fish_import");
       const raw = await readBodyBuffer(req);
       const body = JSON.parse(raw.toString("utf8"));
+      const validSampleUrl = validateAllowedHttpsUrl(body.sampleUrl, ALLOWED_FISH_DOMAINS);
+      if (!validSampleUrl) {
+        return sendJson(res, 400, { ok: false, error: "URL d'échantillon Fish Audio invalide (seul https://*.fish.audio est autorisé)." });
+      }
       const rawOut = await runPythonCapture([
         VOICE_LIB_PY,
         "fish-import",
@@ -913,7 +1075,7 @@ const server = http.createServer(async (req, res) => {
         "--title",
         String(body.title || "Voix Fish Audio"),
         "--sample-url",
-        String(body.sampleUrl || ""),
+        validSampleUrl,
         "--emoji",
         String(body.emoji || "🐟"),
         "--desc",
@@ -926,7 +1088,8 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/voices/delete" && req.method === "POST") {
       const raw = await readBodyBuffer(req);
       const { voiceId } = JSON.parse(raw.toString("utf8"));
-      const safeId = String(voiceId || "").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const safeId = String(voiceId || "");
+      if (!isSafeId(safeId)) return sendJson(res, 400, { ok: false, error: "voiceId invalide" });
       const rawOut = await runPythonCapture([VOICE_LIB_PY, "delete", "--voice-id", safeId]);
       const favs = loadVoiceFavorites().filter((id) => id !== safeId);
       saveVoiceFavorites(favs);
@@ -951,6 +1114,8 @@ const server = http.createServer(async (req, res) => {
       trackFeature("video.render_full");
       const raw = await readBodyBuffer(req);
       const episode = JSON.parse(raw.toString("utf8"));
+      const sceneErr = validateEpisodeScenes(episode);
+      if (sceneErr) return sendJson(res, 400, { error: sceneErr });
       startRenderPipeline(episode, "full");
       return sendJson(res, 202, { ok: true });
     }
@@ -960,6 +1125,8 @@ const server = http.createServer(async (req, res) => {
       trackFeature("audio.prepare");
       const raw = await readBodyBuffer(req);
       const episode = JSON.parse(raw.toString("utf8"));
+      const sceneErr = validateEpisodeScenes(episode);
+      if (sceneErr) return sendJson(res, 400, { error: sceneErr });
       startRenderPipeline(episode, "audio_only");
       return sendJson(res, 202, { ok: true });
     }
@@ -1021,19 +1188,34 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/upload-media" && req.method === "POST") {
-      const filename = path.basename(urlObj.searchParams.get("name") || "media.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
+      const filename = sanitizeUploadFilename(urlObj.searchParams.get("name") || "", ALLOWED_MEDIA_EXTS, "media");
+      if (!filename) {
+        return sendJson(res, 400, {
+          ok: false,
+          error: "Type de fichier non autorisé (extensions permises : .mp4, .webm, .mov, .png, .jpg, .jpeg, .webp, .wav, .mp3).",
+        });
+      }
+      const targetPath = path.resolve(UPLOADS_DIR, filename);
+      const uploadsBase = path.resolve(UPLOADS_DIR);
+      if (!targetPath.startsWith(uploadsBase + path.sep)) {
+        return sendJson(res, 400, { ok: false, error: "Chemin de fichier invalide." });
+      }
       const buf = await readBodyBuffer(req);
-      fs.writeFileSync(path.join(UPLOADS_DIR, filename), buf);
+      fs.writeFileSync(targetPath, buf);
       return sendJson(res, 200, { ok: true, staticPath: `uploads/${filename}`, filename });
     }
 
     if (p === "/api/upload-voice" && req.method === "POST") {
-      const filename = path.basename(urlObj.searchParams.get("name") || "voice.wav").replace(/[^a-zA-Z0-9._-]/g, "_");
+      const filename = sanitizeUploadFilename(urlObj.searchParams.get("name") || "voice.wav", ALLOWED_AUDIO_UPLOAD_EXTS, "voice");
+      if (!filename) return sendJson(res, 400, { ok: false, error: "Extension de fichier audio non autorisée." });
       const buf = await readBodyBuffer(req);
-      const tmpIn = path.join(ASSETS_DIR, `_upload_${filename}`);
+      const tmpIn = path.join(ASSETS_DIR, `_upload_${Date.now()}_${filename}`);
       fs.writeFileSync(tmpIn, buf);
-      await runProcess(PYTHON_EXE, [VOICE_STUDIO_PY, "--import-file", tmpIn, "--start", "0", "--duration", "11"], REMOTION_DIR);
-      try { fs.unlinkSync(tmpIn); } catch {}
+      try {
+        await runProcess(PYTHON_EXE, [VOICE_STUDIO_PY, "--import-file", tmpIn, "--start", "0", "--duration", "11"], REMOTION_DIR);
+      } finally {
+        try { fs.unlinkSync(tmpIn); } catch {}
+      }
       return sendJson(res, 200, { ok: true, testUrl: `/media/voice-test?t=${Date.now()}` });
     }
 
@@ -1049,16 +1231,25 @@ const server = http.createServer(async (req, res) => {
       } else if (tool === "voice_mic") {
         spawn("cmd.exe", ["/c", "start", "", path.join(DOCS_TOOLS, "3_Cloner_Ma_Voix_Chatterbox.bat")], { detached: true, stdio: "ignore" }).unref();
       } else if (tool === "remotion_studio") {
-        spawn("cmd.exe", ["/c", "start", "Remotion Studio", "cmd.exe", "/k", `cd /d "${REMOTION_DIR}" && npm.cmd run studio`], { detached: true, stdio: "ignore" }).unref();
+        spawn("cmd.exe", ["/c", "npm.cmd", "run", "studio"], { cwd: REMOTION_DIR, detached: true, stdio: "ignore" }).unref();
+      } else {
+        return sendJson(res, 400, { ok: false, error: "Outil inconnu." });
       }
       return sendJson(res, 200, { ok: true });
     }
 
     if (p.startsWith("/media/video/")) {
       const name = path.basename(decodeURIComponent(p.slice("/media/video/".length)));
-      const p1 = path.join(DOCS_VIDEOS, name);
-      const p2 = path.join(REMOTION_DIR, "out", name);
-      return streamFileRange(req, res, fs.existsSync(p1) ? p1 : p2, "video/mp4");
+      const p1 = path.resolve(DOCS_VIDEOS, name);
+      const p2 = path.resolve(REMOTION_DIR, "out", name);
+      const docsOk = p1.startsWith(path.resolve(DOCS_VIDEOS) + path.sep) && fs.existsSync(p1);
+      const outOk = p2.startsWith(path.resolve(REMOTION_DIR, "out") + path.sep) && fs.existsSync(p2);
+      if (!docsOk && !outOk) {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+      return streamFileRange(req, res, docsOk ? p1 : p2, "video/mp4");
     }
 
     if (p === "/media/voice-test") {
@@ -1071,31 +1262,59 @@ const server = http.createServer(async (req, res) => {
 
     if (p.startsWith("/media/voice-preview/")) {
       const name = path.basename(decodeURIComponent(p.slice("/media/voice-preview/".length)));
-      return streamFileRange(req, res, path.join(PREVIEW_DIR, name), "audio/wav");
+      const target = path.resolve(PREVIEW_DIR, name);
+      if (!target.startsWith(path.resolve(PREVIEW_DIR) + path.sep)) {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+      return streamFileRange(req, res, target, "audio/wav");
     }
 
     if (p === "/favicon.ico") {
       const icoPath = path.join(__dirname, "viral-studio.ico");
       if (fs.existsSync(icoPath)) {
         res.writeHead(200, { "Content-Type": "image/x-icon" });
-        fs.createReadStream(icoPath).pipe(res);
+        const stream = fs.createReadStream(icoPath);
+        stream.on("error", () => res.end());
+        stream.pipe(res);
         return;
       }
     }
 
-    const filePath = path.join(PUBLIC_UI, p === "/" ? "index.html" : p);
-    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
-      const ext = path.extname(filePath);
-      const mime =
-        ext === ".html" ? "text/html; charset=utf-8" :
-        ext === ".css" ? "text/css" :
-        ext === ".js" ? "application/javascript" :
-        ext === ".png" ? "image/png" :
-        ext === ".ico" ? "image/x-icon" :
-        "application/octet-stream";
-      res.writeHead(200, { "Content-Type": mime });
-      fs.createReadStream(filePath).pipe(res);
-      return;
+    const publicReal = fs.realpathSync(PUBLIC_UI);
+    const relPath = p === "/" ? "index.html" : p.replace(/^\/+/, "");
+    const candidate = path.resolve(publicReal, relPath);
+    if (candidate.startsWith(publicReal + path.sep) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+      const realFile = fs.realpathSync(candidate);
+      if (realFile.startsWith(publicReal + path.sep)) {
+        const ext = path.extname(realFile).toLowerCase();
+        if (realFile === path.join(publicReal, "index.html")) {
+          const html = fs.readFileSync(realFile, "utf8");
+          const metaTag = `<meta name="vsh-token" content="${SESSION_TOKEN}" />`;
+          const injected = html.includes("<head>")
+            ? html.replace("<head>", `<head>\n  ${metaTag}`)
+            : `${metaTag}\n${html}`;
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store",
+          });
+          res.end(injected);
+          return;
+        }
+        const mime =
+          ext === ".html" ? "text/html; charset=utf-8" :
+          ext === ".css" ? "text/css" :
+          ext === ".js" ? "application/javascript" :
+          ext === ".png" ? "image/png" :
+          ext === ".ico" ? "image/x-icon" :
+          "application/octet-stream";
+        res.writeHead(200, { "Content-Type": mime });
+        const stream = fs.createReadStream(realFile);
+        stream.on("error", () => res.end());
+        stream.pipe(res);
+        return;
+      }
     }
 
     res.writeHead(404);

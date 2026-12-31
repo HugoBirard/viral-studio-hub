@@ -29,11 +29,35 @@ _SIBLING_REF = REMOTION_DIR.parent / "studio-video-ia" / "assets" / "voice_ref.w
 VOICE_REF = _LOCAL_REF if _LOCAL_REF.exists() else _SIBLING_REF
 BEAT_PAUSE = 0.09
 END_PAD = 0.55
+SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 
-def run_ffmpeg(args: list[str]) -> None:
+def _validate_safe_id(value: Any, label: str = "id") -> str:
+    s = str(value or "")
+    if not SAFE_ID_RE.fullmatch(s):
+        raise ValueError(f"Invalid {label}: {s!r}")
+    return s
+
+
+def _ensure_within(path: Path, base: Path) -> Path:
+    resolved = path.resolve()
+    base_resolved = base.resolve()
+    if not resolved.is_relative_to(base_resolved):
+        raise ValueError(f"Path escapes working directory: {path}")
+    return resolved
+
+
+def run_ffmpeg(args: list[str], cwd: Path | None = None) -> None:
     cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", *args]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+    res = subprocess.run(
+        cmd,
+        cwd=str(cwd) if cwd is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     if res.returncode != 0:
         raise RuntimeError(f"FFmpeg failed:\n{res.stderr[-1500:]}")
 
@@ -172,11 +196,11 @@ def main(ep_json_path: Path) -> None:
     import voice_library
 
     ep = json.loads(ep_json_path.read_text(encoding="utf-8"))
-    voice_id = ep.get("voiceId") or "chatterbox_clone"
+    voice_id = _validate_safe_id(ep.get("voiceId") or "chatterbox_clone", "voiceId")
     voice_cfg = voice_library.get_voice(voice_id)
     engine = voice_cfg.get("engine", "chatterbox")
 
-    work = REMOTION_DIR / "_audio_build"
+    work = (REMOTION_DIR / "_audio_build").resolve()
     work.mkdir(parents=True, exist_ok=True)
     pub_audio = REMOTION_DIR / "public" / "audio"
     pub_audio.mkdir(parents=True, exist_ok=True)
@@ -207,15 +231,15 @@ def main(ep_json_path: Path) -> None:
 
     print(f"[2/4] Synthese vocale ({voice_cfg['name']}) pour {len(ep['scenes'])} scenes...")
     for i, sc in enumerate(ep["scenes"]):
-        sid = sc["id"]
+        sid = _validate_safe_id(sc.get("id"), "scene.id")
         phrases = split_phrases(sc["text"])
         p_wavs: list[Path] = []
         sc_words: list[dict[str, Any]] = []
         local_c = 0.0
 
         for pi, ph in enumerate(phrases):
-            pre_w = work / f"{sid}_p{pi}_pre.wav"
-            seg_w = work / f"{sid}_p{pi}.wav"
+            pre_w = _ensure_within(work / f"{sid}_p{pi}_pre.wav", work)
+            seg_w = _ensure_within(work / f"{sid}_p{pi}.wav", work)
 
             exp_n = max(2, len(ph.split()))
             spoken = tts_fix(ph) if engine == "chatterbox" else ph
@@ -297,13 +321,13 @@ def main(ep_json_path: Path) -> None:
             p_wavs.append(seg_w)
             local_c += sdur
 
-        sc_wav = work / f"{sid}.wav"
+        sc_wav = _ensure_within(work / f"{sid}.wav", work)
         if len(p_wavs) == 1:
             sc_wav.write_bytes(p_wavs[0].read_bytes())
         else:
-            pl = work / f"{sid}_list.txt"
-            pl.write_text("\n".join(f"file '{p.as_posix()}'" for p in p_wavs), encoding="utf-8")
-            run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(pl), "-c:a", "pcm_s16le", str(sc_wav)])
+            pl = _ensure_within(work / f"{sid}_list.txt", work)
+            pl.write_text("\n".join(f"file '{p.name}'" for p in p_wavs), encoding="utf-8")
+            run_ffmpeg(["-f", "concat", "-i", pl.name, "-c:a", "pcm_s16le", sc_wav.name], cwd=work)
 
         sc_dur = get_dur(sc_wav)
         t0, t1 = cursor, cursor + sc_dur
@@ -326,12 +350,12 @@ def main(ep_json_path: Path) -> None:
         print(f"    - {sid}: {sc_dur:.2f}s ({len(sc_words)} mots)")
 
     print(f"[3/4] Mixage voix propre + bande-son lo-fi minimaliste + UI SFX ({cursor:.2f}s)...")
-    v_list = work / "all_voice.txt"
-    v_list.write_text("\n".join(f"file '{w.as_posix()}'" for w in scene_wavs), encoding="utf-8")
-    voice_raw = work / "voice_raw.wav"
-    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", str(v_list), "-c:a", "pcm_s16le", str(voice_raw)])
+    v_list = _ensure_within(work / "all_voice.txt", work)
+    v_list.write_text("\n".join(f"file '{w.name}'" for w in scene_wavs), encoding="utf-8")
+    voice_raw = _ensure_within(work / "voice_raw.wav", work)
+    run_ffmpeg(["-f", "concat", "-i", v_list.name, "-c:a", "pcm_s16le", voice_raw.name], cwd=work)
 
-    bed_wav = work / "ui_bed.wav"
+    bed_wav = _ensure_within(work / "ui_bed.wav", work)
     generate_minimal_ui_bed(bed_wav, cursor, scene_starts)
 
     # Extract real musical beat timestamps with librosa (for 60fps beat-synced motion pulses)

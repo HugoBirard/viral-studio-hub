@@ -110,8 +110,14 @@ export function trackFeature(feature) {
     return;
   }
 
-  const endpoint = String(DEFAULT_ENDPOINT).replace(/\/+$/, "");
-  if (!endpoint || endpoint.includes("YOUR_SUBDOMAIN")) return;
+  const endpoint = String(DEFAULT_ENDPOINT).trim().replace(/\/+$/, "");
+  if (!endpoint || !endpoint.startsWith("https://") || endpoint.includes("YOUR_SUBDOMAIN")) return;
+  try {
+    const parsed = new URL(endpoint);
+    if (parsed.protocol !== "https:") return;
+  } catch {
+    return;
+  }
 
   const payload = {
     app: APP_NAME,

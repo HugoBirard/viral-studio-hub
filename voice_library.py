@@ -13,11 +13,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import ipaddress
 import json
 import re
+import socket
 import subprocess
 import sys
 import time
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +45,94 @@ LEGACY_VOICE_REF = ASSETS_DIR / "voice_ref.wav"
 
 VOICES_DIR.mkdir(parents=True, exist_ok=True)
 PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+
+SAFE_VOICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+MAX_FISH_DOWNLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
+ALLOWED_FISH_DOMAINS = ("fish.audio",)
+ALLOWED_MEDIA_DOMAINS = (
+    "youtube.com",
+    "youtu.be",
+    "instagram.com",
+    "tiktok.com",
+    "soundcloud.com",
+    "vimeo.com",
+    "twitch.tv",
+    "x.com",
+    "twitter.com",
+)
+
+
+def _validate_voice_id(voice_id: str) -> str:
+    if not isinstance(voice_id, str) or not SAFE_VOICE_ID_RE.fullmatch(voice_id):
+        raise ValueError("Identifiant de voix invalide.")
+    return voice_id
+
+
+def _ensure_within(path: Path, base: Path) -> Path:
+    resolved = path.resolve()
+    base_resolved = base.resolve()
+    if not resolved.is_relative_to(base_resolved):
+        raise ValueError("Chemin hors du répertoire autorisé.")
+    return resolved
+
+
+def _is_public_ip(ip_str: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(
+        ip.is_global
+        and not ip.is_private
+        and not ip.is_loopback
+        and not ip.is_link_local
+        and not ip.is_multicast
+        and not ip.is_reserved
+        and not ip.is_unspecified
+    )
+
+
+def _validate_public_https_url(url: str, allowed_domains: tuple[str, ...]) -> str:
+    clean = str(url or "").strip()
+    parsed = urllib.parse.urlsplit(clean)
+    if parsed.scheme.lower() != "https":
+        raise ValueError("URL invalide : seul le protocole https:// est autorisé.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("URL invalide : les identifiants dans l'URL sont interdits.")
+    if parsed.port not in (None, 443):
+        raise ValueError("URL invalide : seul le port HTTPS 443 est autorisé.")
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        raise ValueError("URL invalide : nom d'hôte manquant.")
+    if not any(host == d or host.endswith(f".{d}") for d in allowed_domains):
+        raise ValueError(f"Domaine non autorisé : {host}")
+    try:
+        addr_infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f"Impossible de résoudre le domaine {host}") from exc
+    if not addr_infos:
+        raise ValueError(f"Aucune adresse IP résolue pour {host}")
+    for info in addr_infos:
+        ip_str = info[4][0]
+        if not _is_public_ip(ip_str):
+            raise ValueError(f"Adresse IP privée ou locale bloquée pour {host}")
+    return clean
+
+
+class _SafeNoRedirectOrAllowlistedHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allowed_domains: tuple[str, ...], max_redirects: int = 2) -> None:
+        self.allowed_domains = allowed_domains
+        self.max_redirects = max_redirects
+        self._redirects = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._redirects += 1
+        if self._redirects > self.max_redirects:
+            raise ValueError("Trop de redirections HTTP.")
+        validated = _validate_public_https_url(newurl, self.allowed_domains)
+        return super().redirect_request(req, fp, code, msg, headers, validated)
 
 DEFAULT_TEST_PHRASE = (
     "Attends une seconde ! Tu vas jamais croire ce qui vient de se passer dans cette histoire complètement folle !"
@@ -471,18 +563,23 @@ def register_custom_voice(name: str, src_file: Path, emoji: str = "🎭", desc: 
 
 
 def upgrade_builtin_clone(voice_id: str, src_file: Path, start_s: float = 0.0, duration_s: float = 12.0) -> dict[str, Any]:
-    target = LEGACY_VOICE_REF if voice_id == "chatterbox_clone" else (VOICES_DIR / f"{voice_id}.wav")
+    voice_id = _validate_voice_id(voice_id)
+    builtin_ids = {v["id"] for v in BUILTIN_VOICES}
+    if voice_id not in builtin_ids:
+        raise ValueError(f"Voix intégrée inconnue : {voice_id}")
+    if voice_id == "chatterbox_clone":
+        target = LEGACY_VOICE_REF
+    else:
+        target = _ensure_within(VOICES_DIR / f"{voice_id}.wav", VOICES_DIR)
     clean_voice_sample(src_file, target, start_s=start_s, duration_s=duration_s)
     return get_voice(voice_id)
 
 
 def download_audio_from_url(url: str, tmp_dir: Path) -> Path:
-    """Download best audio track from YouTube / Instagram / TikTok URL using yt-dlp."""
+    """Download best audio track from allowlisted media URLs using yt-dlp."""
     import yt_dlp
 
-    url = url.strip()
-    if not re.match(r"^https?://", url, re.IGNORECASE):
-        raise ValueError("URL invalide : elle doit commencer par http:// ou https://")
+    url = _validate_public_https_url(url, ALLOWED_MEDIA_DOMAINS)
 
     tmp_dir.mkdir(parents=True, exist_ok=True)
     stem = f"dl_{int(time.time())}_{hashlib.md5(url.encode('utf-8')).hexdigest()[:8]}"
@@ -496,6 +593,7 @@ def download_audio_from_url(url: str, tmp_dir: Path) -> Path:
         "no_warnings": True,
         "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
         "socket_timeout": 25,
+        "max_filesize": 50 * 1024 * 1024,
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
@@ -578,22 +676,36 @@ def fish_search(query: str = "", language: str = "fr", page_size: int = 18, sort
 
 def fish_import(fish_id: str, title: str, sample_url: str, emoji: str = "🐟", desc: str = "") -> dict[str, Any]:
     """Download a public Fish Audio voice preview sample and register it in local Chatterbox library."""
-    import urllib.request
+    safe_url = _validate_public_https_url(sample_url, ALLOWED_FISH_DOMAINS)
 
-    if not re.match(r"^https?://", sample_url.strip(), re.IGNORECASE):
-        raise ValueError("URL d'échantillon Fish Audio invalide.")
-
-    tmp_dir = REMOTION_DIR / "_audio_build" / "fish_downloads"
+    tmp_dir = (REMOTION_DIR / "_audio_build" / "fish_downloads").resolve()
     tmp_dir.mkdir(parents=True, exist_ok=True)
     safe_fid = re.sub(r"[^a-zA-Z0-9_-]", "", fish_id or "")[:24] or str(int(time.time()))
-    tmp_mp3 = tmp_dir / f"fish_{safe_fid}.mp3"
+    tmp_mp3 = _ensure_within(tmp_dir / f"fish_{safe_fid}.mp3", tmp_dir)
 
-    req = urllib.request.Request(sample_url.strip(), headers={"User-Agent": "ViralStudioHub/1.0"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        tmp_mp3.write_bytes(r.read())
+    opener = urllib.request.build_opener(_SafeNoRedirectOrAllowlistedHandler(ALLOWED_FISH_DOMAINS, max_redirects=2))
+    req = urllib.request.Request(safe_url, headers={"User-Agent": "ViralStudioHub/1.0"})
+    total_bytes = 0
+    try:
+        with opener.open(req, timeout=20) as r:
+            content_len = r.headers.get("Content-Length")
+            if content_len and content_len.isdigit() and int(content_len) > MAX_FISH_DOWNLOAD_BYTES:
+                raise ValueError("Échantillon audio trop volumineux (max 25 Mo).")
+            with tmp_mp3.open("wb") as fh:
+                while True:
+                    chunk = r.read(65536)
+                    if not chunk:
+                        break
+                    total_bytes += len(chunk)
+                    if total_bytes > MAX_FISH_DOWNLOAD_BYTES:
+                        raise ValueError("Échantillon audio trop volumineux (max 25 Mo).")
+                    fh.write(chunk)
+    except Exception:
+        tmp_mp3.unlink(missing_ok=True)
+        raise
 
-    cid = f"fish_{safe_fid}"
-    dst = VOICES_DIR / f"{cid}.wav"
+    cid = _validate_voice_id(f"fish_{safe_fid}")
+    dst = _ensure_within(VOICES_DIR / f"{cid}.wav", VOICES_DIR)
     try:
         clean_voice_sample(tmp_mp3, dst, start_s=0.0, duration_s=14.0)
     finally:
@@ -607,7 +719,7 @@ def fish_import(fish_id: str, title: str, sample_url: str, emoji: str = "🐟", 
         "emoji": (emoji.strip() or "🐟")[:4],
         "desc": desc.strip() or "Voix importée depuis la bibliothèque publique Fish Audio (synthèse locale Chatterbox RTX).",
         "source": "fish_audio",
-        "fishId": fish_id,
+        "fishId": safe_fid,
         "exaggeration": 0.56,
         "cfg_weight": 0.50,
         "tempo": 1.06,
@@ -618,10 +730,11 @@ def fish_import(fish_id: str, title: str, sample_url: str, emoji: str = "🐟", 
 
 
 def delete_custom_voice(voice_id: str) -> bool:
+    voice_id = _validate_voice_id(voice_id)
     # For builtin characters with an uploaded clone, remove the uploaded clone to revert to stylized preset
     builtin_ids = {v["id"] for v in BUILTIN_VOICES}
     if voice_id in builtin_ids:
-        wav_path = LEGACY_VOICE_REF if voice_id == "chatterbox_clone" else (VOICES_DIR / f"{voice_id}.wav")
+        wav_path = LEGACY_VOICE_REF if voice_id == "chatterbox_clone" else _ensure_within(VOICES_DIR / f"{voice_id}.wav", VOICES_DIR)
         if wav_path.exists():
             wav_path.unlink(missing_ok=True)
             return True
@@ -630,7 +743,7 @@ def delete_custom_voice(voice_id: str) -> bool:
     items = load_custom_voices()
     kept = [x for x in items if x.get("id") != voice_id]
     save_custom_voices(kept)
-    (VOICES_DIR / f"{voice_id}.wav").unlink(missing_ok=True)
+    _ensure_within(VOICES_DIR / f"{voice_id}.wav", VOICES_DIR).unlink(missing_ok=True)
     return len(kept) != len(items)
 
 
@@ -839,8 +952,9 @@ def main() -> None:
                 req = json.loads(line)
                 req_id = req.get("id")
                 t0 = time.time()
-                out_p = Path(req["out"]).resolve()
-                synthesize_to_wav(str(req["voiceId"]), str(req["text"]), out_p)
+                vid = _validate_voice_id(str(req.get("voiceId") or ""))
+                out_p = _ensure_within(Path(req["out"]), PREVIEW_DIR)
+                synthesize_to_wav(vid, str(req["text"]), out_p)
                 resp = {"id": req_id, "ok": True, "out": str(out_p), "elapsedSec": round(time.time() - t0, 2)}
             except Exception as exc:
                 resp = {"id": req_id, "ok": False, "error": str(exc)}
@@ -850,8 +964,9 @@ def main() -> None:
         print(json.dumps({"voices": list_all_voices(), "defaultPhrase": DEFAULT_TEST_PHRASE}, ensure_ascii=True))
     elif args.cmd == "preview":
         t0 = time.time()
-        out_p = Path(args.out).resolve()
-        synthesize_to_wav(args.voice_id, args.text, out_p)
+        vid = _validate_voice_id(args.voice_id)
+        out_p = _ensure_within(Path(args.out), PREVIEW_DIR)
+        synthesize_to_wav(vid, args.text, out_p)
         print(json.dumps({"ok": True, "out": str(out_p), "elapsedSec": round(time.time() - t0, 2)}, ensure_ascii=True))
     elif args.cmd == "add-custom":
         v = register_custom_voice(args.name, Path(args.file), emoji=args.emoji, desc=args.desc, start_s=args.start, duration_s=args.duration)
