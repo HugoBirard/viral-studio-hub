@@ -32,8 +32,26 @@ const VOICE_STUDIO_PY = fs.existsSync(path.join(REMOTION_DIR, "voice_studio.py")
   ? path.join(REMOTION_DIR, "voice_studio.py")
   : path.join(SCRATCH_SIBLING_PY, "voice_studio.py");
 const VOICE_LIB_PY = path.join(REMOTION_DIR, "voice_library.py");
+const FAVORITES_FILE = path.join(ASSETS_DIR, "voices", "favorite_voices.json");
 const PREVIEW_DIR = path.join(REMOTION_DIR, "_audio_build", "previews");
 fs.mkdirSync(PREVIEW_DIR, { recursive: true });
+
+function loadVoiceFavorites() {
+  try {
+    if (!fs.existsSync(FAVORITES_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(FAVORITES_FILE, "utf8"));
+    return Array.isArray(parsed) ? [...new Set(parsed.map(String))] : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveVoiceFavorites(list) {
+  fs.mkdirSync(path.dirname(FAVORITES_FILE), { recursive: true });
+  const unique = [...new Set(list.map(String))];
+  fs.writeFileSync(FAVORITES_FILE, JSON.stringify(unique, null, 2), "utf8");
+  return unique;
+}
 
 const DOCS_DIR = path.join(os.homedir(), "Documents", "Creations-Antigravity");
 const DOCS_VIDEOS = path.join(DOCS_DIR, "Videos");
@@ -677,7 +695,26 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/voices" && req.method === "GET") {
       const rawOut = await runPythonCapture([VOICE_LIB_PY, "list"]);
       const data = JSON.parse(rawOut);
+      const favList = loadVoiceFavorites();
+      const favSet = new Set(favList);
+      if (Array.isArray(data.voices)) {
+        data.voices = data.voices.map((v) => ({ ...v, favorite: favSet.has(v.id) }));
+      }
+      data.favorites = favList;
       return sendJson(res, 200, data);
+    }
+
+    if (p === "/api/voices/favorite" && req.method === "POST") {
+      const raw = await readBodyBuffer(req);
+      const body = JSON.parse(raw.toString("utf8"));
+      const safeId = String(body.voiceId || "").replace(/[^a-zA-Z0-9_-]/g, "_");
+      if (!safeId) return sendJson(res, 400, { ok: false, error: "voiceId requis" });
+      const favSet = new Set(loadVoiceFavorites());
+      const nextFav = typeof body.favorite === "boolean" ? body.favorite : !favSet.has(safeId);
+      if (nextFav) favSet.add(safeId);
+      else favSet.delete(safeId);
+      const favorites = saveVoiceFavorites([...favSet]);
+      return sendJson(res, 200, { ok: true, voiceId: safeId, favorite: nextFav, favorites });
     }
 
     if (p === "/api/voices/preview" && req.method === "POST") {
@@ -814,6 +851,8 @@ const server = http.createServer(async (req, res) => {
       const { voiceId } = JSON.parse(raw.toString("utf8"));
       const safeId = String(voiceId || "").replace(/[^a-zA-Z0-9_-]/g, "_");
       const rawOut = await runPythonCapture([VOICE_LIB_PY, "delete", "--voice-id", safeId]);
+      const favs = loadVoiceFavorites().filter((id) => id !== safeId);
+      saveVoiceFavorites(favs);
       const lines = rawOut.split(/\r?\n/).filter(Boolean);
       return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
     }

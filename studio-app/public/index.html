@@ -193,8 +193,33 @@
       transition: border-color 0.15s, transform 0.15s;
     }
     .voice-card:hover { border-color: #46485a; transform: translateY(-1px); }
+    .voice-card.fav-voice { border-color: rgba(251, 191, 36, 0.45); background: linear-gradient(180deg, rgba(251, 191, 36, 0.05), var(--panel) 42%); }
     .voice-card.active-voice { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2), 0 10px 26px rgba(16, 185, 129, 0.14); }
-    .voice-head { display: flex; align-items: center; gap: 11px; }
+    .voice-head { display: flex; align-items: flex-start; gap: 11px; }
+    .voice-head-info { flex: 1; min-width: 0; }
+    .fav-btn {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: all 0.15s;
+    }
+    .fav-btn:hover { border-color: rgba(251, 191, 36, 0.65); color: #fbbf24; transform: scale(1.06); }
+    .fav-btn.is-fav {
+      color: #fbbf24;
+      background: rgba(251, 191, 36, 0.14);
+      border-color: rgba(251, 191, 36, 0.55);
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.16);
+    }
     .voice-emoji {
       width: 42px; height: 42px; border-radius: 12px;
       background: var(--panel-2); border: 1px solid var(--border);
@@ -268,6 +293,7 @@
               <label>🎙️ Voix-off utilisée pour cette vidéo (narrateurs, Rick & Morty, personnages clonés…)</label>
               <select id="epVoiceSelect" onchange="selectVoice(this.value)"></select>
             </div>
+            <button class="fav-btn" id="quickFavBtn" onclick="toggleFavoriteVoice(selectedVoiceId)" title="Ajouter/retirer cette voix des favoris" style="width:40px;height:40px;font-size:19px;">☆</button>
             <button class="btn btn-green" id="quickTestBtn" onclick="previewVoice(selectedVoiceId, null, 'quickTestBtn')">▶ Tester cette voix</button>
             <button class="btn btn-secondary" onclick="switchTab('voices')">🎭 Bibliothèque complète</button>
           </div>
@@ -371,9 +397,10 @@
 
       <div class="filter-pills">
         <button class="pill active" id="flt-all" onclick="setVoiceFilter('all')">Toutes (<span id="cnt-all">0</span>)</button>
+        <button class="pill" id="flt-favorites" onclick="setVoiceFilter('favorites')">⭐ Favoris (<span id="cnt-fav">0</span>)</button>
         <button class="pill" id="flt-character" onclick="setVoiceFilter('character')">🎭 Personnages & Pop Culture (Rick, Morty, Cinéma, PS2…)</button>
         <button class="pill" id="flt-narrator" onclick="setVoiceFilter('narrator')">🎙️ Narrateurs Pro (FR / BE / CH / QC / RTX)</button>
-        <button class="pill" id="flt-custom" onclick="setVoiceFilter('custom')">⭐ Ma Bibliothèque Clonée (<span id="cnt-custom">0</span>)</button>
+        <button class="pill" id="flt-custom" onclick="setVoiceFilter('custom')">🧬 Ma Bibliothèque Clonée (<span id="cnt-custom">0</span>)</button>
       </div>
 
       <div class="voices-grid" id="voicesGrid"></div>
@@ -574,6 +601,25 @@
       connectSSE();
     }
 
+    function updateVoiceCounters() {
+      document.getElementById("voiceCount").textContent = voices.length;
+      document.getElementById("cnt-all").textContent = voices.length;
+      const favEl = document.getElementById("cnt-fav");
+      if (favEl) favEl.textContent = voices.filter(v => v.favorite).length;
+      document.getElementById("cnt-custom").textContent = voices.filter(v => v.category === "custom").length;
+      updateQuickFavBtn();
+    }
+
+    function updateQuickFavBtn() {
+      const btn = document.getElementById("quickFavBtn");
+      if (!btn) return;
+      const v = voices.find(x => x.id === selectedVoiceId);
+      const isFav = Boolean(v && v.favorite);
+      btn.textContent = isFav ? "★" : "☆";
+      btn.classList.toggle("is-fav", isFav);
+      btn.title = isFav ? "Retirer cette voix des favoris" : "Ajouter cette voix aux favoris";
+    }
+
     async function loadVoices() {
       const res = await fetch("/api/voices");
       const data = await res.json();
@@ -581,11 +627,39 @@
       if (!voices.some(v => v.id === selectedVoiceId) && voices.length) {
         selectedVoiceId = voices[0].id;
       }
-      document.getElementById("voiceCount").textContent = voices.length;
-      document.getElementById("cnt-all").textContent = voices.length;
-      document.getElementById("cnt-custom").textContent = voices.filter(v => v.category === "custom").length;
+      updateVoiceCounters();
       renderVoiceSelect();
       renderVoicesGrid();
+    }
+
+    async function toggleFavoriteVoice(voiceId) {
+      const target = voices.find(v => v.id === voiceId);
+      if (!target) return;
+      const prev = Boolean(target.favorite);
+      target.favorite = !prev;
+      updateVoiceCounters();
+      renderVoiceSelect();
+      renderVoicesGrid();
+      try {
+        const res = await fetch("/api/voices/favorite", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voiceId, favorite: target.favorite }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur favoris");
+        const favSet = new Set(data.favorites || []);
+        voices.forEach(v => { v.favorite = favSet.has(v.id); });
+        updateVoiceCounters();
+        renderVoiceSelect();
+        renderVoicesGrid();
+      } catch (err) {
+        target.favorite = prev;
+        updateVoiceCounters();
+        renderVoiceSelect();
+        renderVoicesGrid();
+        alert("Erreur sauvegarde favori : " + err.message);
+      }
     }
 
     function selectVoice(voiceId) {
@@ -596,31 +670,36 @@
       const v = voices.find(x => x.id === voiceId);
       const badge = document.getElementById("activeVoiceBadge");
       if (badge && v) badge.textContent = `${v.emoji} ${v.name}`;
+      updateQuickFavBtn();
       renderVoicesGrid();
     }
 
     function renderVoiceSelect() {
       const sel = document.getElementById("epVoiceSelect");
       if (!sel) return;
+      const favs = voices.filter(v => v.favorite);
+      const nonFavs = voices.filter(v => !v.favorite);
       const groups = [
-        ["🎭 Personnages & Pop Culture", voices.filter(v => v.category === "character")],
-        ["⭐ Ma Bibliothèque Clonée", voices.filter(v => v.category === "custom")],
-        ["🎙️ Narrateurs Pro", voices.filter(v => v.category === "narrator")],
+        ["⭐ Mes Favoris", favs],
+        ["🎭 Personnages & Pop Culture", nonFavs.filter(v => v.category === "character")],
+        ["🧬 Ma Bibliothèque Clonée", nonFavs.filter(v => v.category === "custom")],
+        ["🎙️ Narrateurs Pro", nonFavs.filter(v => v.category === "narrator")],
       ];
       sel.innerHTML = groups
         .filter(([, arr]) => arr.length > 0)
         .map(([label, arr]) => `
           <optgroup label="${label}">
-            ${arr.map(v => `<option value="${v.id}" ${v.id === selectedVoiceId ? "selected" : ""}>${v.emoji} ${v.name} — ${v.badge}</option>`).join("")}
+            ${arr.map(v => `<option value="${v.id}" ${v.id === selectedVoiceId ? "selected" : ""}>${v.favorite ? "★ " : ""}${v.emoji} ${v.name} — ${v.badge}</option>`).join("")}
           </optgroup>
         `).join("");
       const active = voices.find(v => v.id === selectedVoiceId);
       if (active) document.getElementById("activeVoiceBadge").textContent = `${active.emoji} ${active.name}`;
+      updateQuickFavBtn();
     }
 
     function setVoiceFilter(f) {
       voiceFilter = f;
-      ["all", "character", "narrator", "custom"].forEach(k => {
+      ["all", "favorites", "character", "narrator", "custom"].forEach(k => {
         const el = document.getElementById("flt-" + k);
         if (el) el.classList.toggle("active", k === f);
       });
@@ -634,24 +713,36 @@
     function renderVoicesGrid() {
       const grid = document.getElementById("voicesGrid");
       if (!grid) return;
-      const filtered = voiceFilter === "all" ? voices : voices.filter(v => v.category === voiceFilter);
+      let filtered = voiceFilter === "all"
+        ? [...voices]
+        : voiceFilter === "favorites"
+          ? voices.filter(v => v.favorite)
+          : voices.filter(v => v.category === voiceFilter);
+      if (voiceFilter !== "favorites") {
+        filtered.sort((a, b) => (b.favorite ? 1 : 0) - (a.favorite ? 1 : 0));
+      }
       if (!filtered.length) {
-        grid.innerHTML = `<div class="panel" style="grid-column:1/-1;color:var(--muted);text-align:center;">Aucune voix dans cette catégorie pour l'instant. Ajoute un extrait audio ci-dessous pour cloner ton premier personnage !</div>`;
+        const emptyMsg = voiceFilter === "favorites"
+          ? "Aucune voix favorite pour l'instant. Clique sur l'étoile ☆ sur n'importe quelle voix pour l'épingler ici !"
+          : "Aucune voix dans cette catégorie pour l'instant. Ajoute un extrait audio ci-dessous pour cloner ton premier personnage !";
+        grid.innerHTML = `<div class="panel" style="grid-column:1/-1;color:var(--muted);text-align:center;">${emptyMsg}</div>`;
         return;
       }
       grid.innerHTML = filtered.map(v => {
         const isActive = v.id === selectedVoiceId;
+        const isFav = Boolean(v.favorite);
         const badgeCls = v.hasCloneSample ? "" : v.category === "character" ? "char" : v.engine === "chatterbox" ? "rtx" : "";
         const canUpgrade = v.cloneable && v.category !== "custom";
         const canDelete = v.category === "custom" || (v.cloneable && v.hasCloneSample);
         return `
-          <div class="voice-card ${isActive ? "active-voice" : ""}">
+          <div class="voice-card ${isFav ? "fav-voice" : ""} ${isActive ? "active-voice" : ""}">
             <div class="voice-head">
               <div class="voice-emoji">${v.emoji || "🎙️"}</div>
-              <div>
+              <div class="voice-head-info">
                 <div class="voice-name">${v.name}</div>
                 <div class="voice-badge ${badgeCls}">${v.badge}</div>
               </div>
+              <button class="fav-btn ${isFav ? "is-fav" : ""}" onclick="toggleFavoriteVoice('${v.id}')" title="${isFav ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-label="${isFav ? "Retirer des favoris" : "Ajouter aux favoris"}">${isFav ? "★" : "☆"}</button>
             </div>
             <div class="voice-desc">${v.desc || ""}</div>
             <div class="voice-actions">
