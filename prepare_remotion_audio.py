@@ -379,6 +379,8 @@ def main(ep_json_path: Path) -> None:
         "beats": beat_times,
         "captionPosition": ep.get("captionPosition", "top"),
         "showMascot": ep.get("showMascot", True),
+        "ctaPrefix": str(ep.get("ctaPrefix") or "").strip(),
+        "ctaKeyword": str(ep.get("ctaKeyword") or "").strip(),
         "scenes": out_scenes,
         "words": all_words,
     }

@@ -25,6 +25,8 @@ export interface EpisodeData {
   beats?: number[];
   captionPosition?: "top" | "bottom";
   showMascot?: boolean;
+  ctaPrefix?: string;
+  ctaKeyword?: string;
   scenes: EpisodeScene[];
   words: WordTiming[];
 }
@@ -58,6 +60,16 @@ export const ViralVideo: React.FC<{ data: EpisodeData }> = ({ data }) => {
   const overallProgress = Math.min(1, frame / Math.max(1, durationInFrames - 1));
   const pulse = beatPulse(t, data.beats);
   const headRise = maskedRise(localFrame, 0, 28);
+
+  // Optional viral keyword CTA overlay in the final ~2.1 seconds (inspired by @bytebene 3D falling blocks)
+  const ctaKeyword = (data.ctaKeyword || "").trim().toUpperCase();
+  const ctaPrefix = (data.ctaPrefix || "Commente").trim();
+  const ctaDurationFrames = Math.min(Math.round(fps * 2.15), Math.max(1, Math.round(durationInFrames * 0.35)));
+  const ctaStartFrame = Math.max(0, durationInFrames - ctaDurationFrames);
+  const ctaLocalFrame = frame - ctaStartFrame;
+  const showCta = ctaKeyword.length > 0 && ctaLocalFrame >= 0;
+  const ctaFade = showCta ? interpolate(ctaLocalFrame, [0, 12], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
+  const ctaChars = ctaKeyword.slice(0, 14).split("");
 
   return (
     <AbsoluteFill
@@ -228,6 +240,81 @@ export const ViralVideo: React.FC<{ data: EpisodeData }> = ({ data }) => {
           {scene.headline ?? data.brand}
         </span>
       </div>
+
+      {/* Optional Viral Comment CTA Overlay (final ~2.1s, tactile 3D letter cubes) */}
+      {showCta && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: "rgba(9, 10, 14, 0.72)",
+            backdropFilter: "blur(8px)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 28,
+            opacity: ctaFade,
+            zIndex: 60,
+          }}
+        >
+          <div
+            style={{
+              fontSize: 44,
+              fontWeight: 900,
+              color: "#ffffff",
+              letterSpacing: "-0.02em",
+              textShadow: "0 8px 28px rgba(0,0,0,0.65)",
+            }}
+          >
+            {ctaPrefix}{" "}
+            <span style={{ color: theme.accent }}>{ctaKeyword}</span>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              gap: ctaChars.length > 8 ? 10 : 16,
+              flexWrap: "wrap",
+              justifyContent: "center",
+              maxWidth: 940,
+            }}
+          >
+            {ctaChars.map((ch, idx) => {
+              const drop = spring({
+                frame: Math.max(0, ctaLocalFrame - idx * 3),
+                fps,
+                config: { damping: 12, stiffness: 210, mass: 0.75 },
+              });
+              const y = interpolate(drop, [0, 1], [-120, 0]);
+              const rot = interpolate(drop, [0, 1], [idx % 2 === 0 ? -14 : 14, 0]);
+              const boxSize = ctaChars.length > 8 ? 78 : 106;
+              return (
+                <div
+                  key={`${ch}-${idx}`}
+                  style={{
+                    width: ch === " " ? 34 : boxSize,
+                    height: boxSize,
+                    borderRadius: 20,
+                    background: ch === " " ? "transparent" : "linear-gradient(180deg, #ffffff 0%, #e4e7ef 100%)",
+                    border: ch === " " ? "none" : `3px solid ${theme.accent}`,
+                    color: "#0e1017",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontSize: ctaChars.length > 8 ? 44 : 58,
+                    fontWeight: 900,
+                    boxShadow: ch === " " ? "none" : `0 18px 36px rgba(0,0,0,0.55), 0 0 24px ${theme.accentSoft}`,
+                    transform: `translateY(${y}px) rotate(${rot}deg) scale(${0.75 + drop * 0.25})`,
+                    opacity: drop,
+                  }}
+                >
+                  {ch}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </AbsoluteFill>
   );
 };

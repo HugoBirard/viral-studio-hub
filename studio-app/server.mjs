@@ -534,21 +534,58 @@ function runProcess(cmd, args, cwd) {
   });
 }
 
-async function startRenderPipeline(episode) {
+const CURRENT_EPISODE_JSON = path.join(REMOTION_DIR, "src", "data", "current_episode.json");
+const CURRENT_MASTER_WAV = path.join(REMOTION_DIR, "public", "audio", "episode_master.wav");
+
+async function startRenderPipeline(episode, mode = "full") {
   stopVoiceWorker(); // Free GPU VRAM before full video audio + Remotion render
-  currentJob = { running: true, stage: "audio", progress: 5, logs: ["Démarrage génération audio..."], outputVideo: null, error: null };
+  const isVideoOnly = mode === "video_only";
+  const isAudioOnly = mode === "audio_only";
+
+  currentJob = {
+    running: true,
+    stage: isVideoOnly ? "remotion" : "audio",
+    progress: isVideoOnly ? 45 : 5,
+    logs: [
+      isVideoOnly
+        ? "Re-rendu MP4 60 fps depuis les sous-titres corrigés (sans regénérer la voix)..."
+        : isAudioOnly
+          ? "Préparation voix-off + synchro Faster-Whisper pour édition de timeline..."
+          : "Démarrage génération audio...",
+    ],
+    outputVideo: null,
+    error: null,
+  };
   broadcastJob();
 
   try {
-    const safeId = (episode.episodeId || "video-custom").replace(/[^a-zA-Z0-9_-]/g, "_");
-    const epPath = path.join(REMOTION_DIR, "episodes", `${safeId}.json`);
-    fs.mkdirSync(path.dirname(epPath), { recursive: true });
-    fs.writeFileSync(epPath, JSON.stringify(episode, null, 2), "utf8");
+    let safeId = String(episode?.episodeId || "video-custom").replace(/[^a-zA-Z0-9_-]/g, "_");
 
-    await runProcess(PYTHON_EXE, [path.join(REMOTION_DIR, "prepare_remotion_audio.py"), epPath], REMOTION_DIR);
+    if (!isVideoOnly) {
+      const epPath = path.join(REMOTION_DIR, "episodes", `${safeId}.json`);
+      fs.mkdirSync(path.dirname(epPath), { recursive: true });
+      fs.writeFileSync(epPath, JSON.stringify(episode, null, 2), "utf8");
+
+      await runProcess(PYTHON_EXE, [path.join(REMOTION_DIR, "prepare_remotion_audio.py"), epPath], REMOTION_DIR);
+
+      if (isAudioOnly) {
+        currentJob.running = false;
+        currentJob.stage = "audio_ready";
+        currentJob.progress = 48;
+        appendLog("Audio & sous-titres prêts ! Tu peux corriger les mots ci-dessous puis lancer le rendu MP4.");
+        broadcastJob();
+        return;
+      }
+    } else {
+      if (!fs.existsSync(CURRENT_EPISODE_JSON)) {
+        throw new Error("Aucun audio/épisode préparé. Clique d'abord sur « Préparer Voix + Sous-titres ».");
+      }
+      const cur = JSON.parse(fs.readFileSync(CURRENT_EPISODE_JSON, "utf8"));
+      safeId = String(episode?.episodeId || cur.episodeId || "video-custom").replace(/[^a-zA-Z0-9_-]/g, "_");
+    }
 
     currentJob.stage = "remotion";
-    currentJob.progress = 42;
+    currentJob.progress = 45;
     appendLog("Audio prêt ! Lancement du rendu Remotion 1080x1920 @ 60 fps...");
 
     const outName = `${safeId}_60fps.mp4`;
@@ -873,8 +910,70 @@ const server = http.createServer(async (req, res) => {
       if (currentJob.running) return sendJson(res, 409, { error: "Un rendu est déjà en cours." });
       const raw = await readBodyBuffer(req);
       const episode = JSON.parse(raw.toString("utf8"));
-      startRenderPipeline(episode);
+      startRenderPipeline(episode, "full");
       return sendJson(res, 202, { ok: true });
+    }
+
+    if (p === "/api/prepare-audio" && req.method === "POST") {
+      if (currentJob.running) return sendJson(res, 409, { error: "Un rendu est déjà en cours." });
+      const raw = await readBodyBuffer(req);
+      const episode = JSON.parse(raw.toString("utf8"));
+      startRenderPipeline(episode, "audio_only");
+      return sendJson(res, 202, { ok: true });
+    }
+
+    if (p === "/api/render-video-only" && req.method === "POST") {
+      if (currentJob.running) return sendJson(res, 409, { error: "Un rendu est déjà en cours." });
+      const raw = await readBodyBuffer(req);
+      const body = raw.length ? JSON.parse(raw.toString("utf8")) : {};
+      startRenderPipeline(body, "video_only");
+      return sendJson(res, 202, { ok: true });
+    }
+
+    if (p === "/api/episode/current" && req.method === "GET") {
+      if (!fs.existsSync(CURRENT_EPISODE_JSON)) {
+        return sendJson(res, 200, { exists: false, episode: null });
+      }
+      const episode = JSON.parse(fs.readFileSync(CURRENT_EPISODE_JSON, "utf8"));
+      return sendJson(res, 200, {
+        exists: true,
+        hasAudio: fs.existsSync(CURRENT_MASTER_WAV),
+        audioUrl: fs.existsSync(CURRENT_MASTER_WAV) ? `/media/current-audio?t=${fs.statSync(CURRENT_MASTER_WAV).mtimeMs}` : null,
+        episode,
+      });
+    }
+
+    if (p === "/api/episode/save-captions" && req.method === "POST") {
+      if (!fs.existsSync(CURRENT_EPISODE_JSON)) {
+        return sendJson(res, 404, { ok: false, error: "Aucun épisode préparé sur disque." });
+      }
+      const raw = await readBodyBuffer(req);
+      const body = JSON.parse(raw.toString("utf8"));
+      const cur = JSON.parse(fs.readFileSync(CURRENT_EPISODE_JSON, "utf8"));
+      if (Array.isArray(body.words)) {
+        cur.words = body.words
+          .map((w) => ({
+            text: String(w.text ?? "").trim(),
+            start: Number(w.start) || 0,
+            end: Number(w.end) || 0,
+          }))
+          .filter((w) => w.text.length > 0);
+      }
+      if (Array.isArray(body.scenes)) {
+        cur.scenes = cur.scenes.map((sc, idx) =>
+          body.scenes[idx] && typeof body.scenes[idx].headline === "string"
+            ? { ...sc, headline: body.scenes[idx].headline }
+            : sc
+        );
+      }
+      if (typeof body.brand === "string" && body.brand.trim()) cur.brand = body.brand.trim();
+      if (typeof body.themeId === "string" && body.themeId.trim()) cur.themeId = body.themeId.trim();
+      if (typeof body.captionPosition === "string") cur.captionPosition = body.captionPosition;
+      if (typeof body.showMascot === "boolean") cur.showMascot = body.showMascot;
+      if (typeof body.ctaPrefix === "string") cur.ctaPrefix = body.ctaPrefix.trim();
+      if (typeof body.ctaKeyword === "string") cur.ctaKeyword = body.ctaKeyword.trim();
+      fs.writeFileSync(CURRENT_EPISODE_JSON, JSON.stringify(cur, null, 2), "utf8");
+      return sendJson(res, 200, { ok: true, wordCount: cur.words.length, episode: cur });
     }
 
     if (p === "/api/upload-media" && req.method === "POST") {
@@ -920,6 +1019,10 @@ const server = http.createServer(async (req, res) => {
 
     if (p === "/media/voice-test") {
       return streamFileRange(req, res, VOICE_TEST, "audio/wav");
+    }
+
+    if (p === "/media/current-audio") {
+      return streamFileRange(req, res, CURRENT_MASTER_WAV, "audio/wav");
     }
 
     if (p.startsWith("/media/voice-preview/")) {

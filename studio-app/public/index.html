@@ -253,6 +253,61 @@
     .prompt-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-top: 10px; font-size: 12.5px; color: var(--muted); }
     .hidden { display: none !important; }
     .toggle-row { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
+    .render-sub-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+    .timeline-box {
+      margin-top: 14px;
+      background: #11131a;
+      border: 1px solid #2a3346;
+      border-radius: 14px;
+      padding: 12px;
+    }
+    .tl-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .tl-bar { display: flex; gap: 3px; height: 10px; border-radius: 99px; overflow: hidden; margin: 8px 0 10px; background: #1d2130; }
+    .tl-seg { height: 100%; border-radius: 4px; cursor: pointer; opacity: 0.85; transition: opacity 0.12s; }
+    .tl-seg:hover { opacity: 1; }
+    .word-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 210px;
+      overflow-y: auto;
+      padding: 4px 2px;
+    }
+    .word-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #1a1d28;
+      border: 1px solid #2e3448;
+      border-radius: 8px;
+      padding: 3px 6px;
+      transition: border-color 0.12s, background 0.12s;
+    }
+    .word-chip.playing { border-color: #3b82f6; background: rgba(59, 130, 246, 0.22); }
+    .word-chip.edited { border-color: #f59e0b; }
+    .word-chip input {
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 1px 2px;
+      font-size: 12.5px;
+      font-weight: 700;
+      width: auto;
+      min-width: 24px;
+      outline: none;
+    }
+    .word-chip .wc-t { font-size: 10px; color: var(--muted); cursor: pointer; user-select: none; }
+    .word-chip .wc-t:hover { color: #60a5fa; }
+    .word-chip .wc-del {
+      background: transparent;
+      border: none;
+      color: #6b7280;
+      cursor: pointer;
+      font-size: 12px;
+      padding: 0 2px;
+      line-height: 1;
+    }
+    .word-chip .wc-del:hover { color: var(--danger); }
     .toggle-row input { width: auto; }
     .player-strip {
       display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
@@ -343,6 +398,17 @@
             </div>
           </div>
 
+          <div class="row">
+            <div>
+              <label>💬 CTA de fin — Préfixe (boost commentaires)</label>
+              <input id="epCtaPrefix" value="Commente" placeholder="ex: Commente" />
+            </div>
+            <div>
+              <label>🧊 Mot-clé CTA en cubes 3D (vide = désactivé)</label>
+              <input id="epCtaKeyword" value="" placeholder="ex: GUIDE, PARTIE 2, SUITE…" />
+            </div>
+          </div>
+
           <div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0 10px;">
             <span class="section-title" style="margin:0;">Scènes (<span id="sceneCount">0</span>)</span>
             <button class="btn btn-secondary" onclick="addScene()">+ Ajouter une scène</button>
@@ -354,10 +420,28 @@
         <div class="panel" style="position:sticky;top:88px;">
           <p class="section-title">3. Génération 60 fps & Aperçu</p>
           <button class="btn btn-primary" id="renderBtn" onclick="startRender()">🚀 Générer Voix + Vidéo 60 FPS</button>
+          <div class="render-sub-actions">
+            <button class="btn btn-secondary btn-sm" id="prepAudioBtn" onclick="prepareAudioOnly()" title="Génère la voix + sous-titres Whisper sans lancer la vidéo, pour corriger les mots avant export">🎙️ 1. Voix + Sous-titres</button>
+            <button class="btn btn-green btn-sm" id="reRenderBtn" onclick="renderVideoOnly()" title="Lance le rendu MP4 60 fps avec tes sous-titres corrigés sans regénérer la voix">⚡ 2. Re-rendre MP4</button>
+          </div>
           <div class="progress-wrap"><div class="progress-bar" id="progBar"></div></div>
           <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:10px;">
             <span id="stageLabel">Prêt à générer</span>
             <span id="pctLabel">0 %</span>
+          </div>
+
+          <!-- EDITABLE TIMELINE & CAPTIONS BOX -->
+          <div id="timelineBox" class="timeline-box hidden">
+            <div class="tl-head">
+              <span style="font-size:12px;font-weight:800;color:#93c5fd;">✏️ TIMELINE & SOUS-TITRES (<span id="tlMeta">0 mots</span>)</span>
+              <button class="btn btn-secondary btn-sm" id="saveCaptionsBtn" onclick="saveTimelineEdits(false)" style="padding:5px 9px;font-size:11px;">💾 Sauvegarder</button>
+            </div>
+            <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">
+              Corrige n'importe quel mot mal transcrit (ex. nom propre), clique sur le timecode pour écouter, puis clique sur <strong>⚡ 2. Re-rendre MP4</strong>.
+            </div>
+            <audio id="timelineAudio" controls style="width:100%;height:30px;margin-bottom:4px;"></audio>
+            <div class="tl-bar" id="tlScenesBar"></div>
+            <div class="word-chips" id="tlWordChips"></div>
           </div>
 
           <div id="previewBox" class="hidden" style="margin:14px 0;">
@@ -576,6 +660,9 @@
     let previewBusy = false;
     let activeStyleId = "claude-avatar";
     let scenes = [];
+    let timelineEpisode = null;
+    let timelineWords = [];
+    let timelineDirty = false;
 
     function switchTab(id) {
       document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
@@ -597,7 +684,7 @@
       presets = data.presets;
       renderStyles();
       selectPreset(presets[0].styleId);
-      await loadStatus();
+      await Promise.all([loadStatus(), loadCurrentTimeline()]);
       connectSSE();
     }
 
@@ -1216,16 +1303,22 @@
       renderScenes();
     }
 
-    async function startRender() {
-      const episode = {
+    function buildEpisodePayload() {
+      return {
         episodeId: document.getElementById("epId").value.trim() || "video-custom",
         brand: document.getElementById("epBrand").value.trim() || "STUDIO",
         themeId: document.getElementById("epTheme").value,
         voiceId: selectedVoiceId,
         captionPosition: document.getElementById("epCaptions").value,
         showMascot: document.getElementById("epMascot").checked,
+        ctaPrefix: document.getElementById("epCtaPrefix").value.trim() || "Commente",
+        ctaKeyword: document.getElementById("epCtaKeyword").value.trim(),
         scenes: scenes.map((s, i) => ({ ...s, id: "scene_" + String(i + 1).padStart(2, "0") })),
       };
+    }
+
+    async function startRender() {
+      const episode = buildEpisodePayload();
       const res = await fetch("/api/render", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1237,6 +1330,153 @@
       }
     }
 
+    async function prepareAudioOnly() {
+      const episode = buildEpisodePayload();
+      const res = await fetch("/api/prepare-audio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(episode),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        alert(d.error || "Erreur préparation audio");
+      }
+    }
+
+    async function renderVideoOnly() {
+      if (timelineEpisode) {
+        const ok = await saveTimelineEdits(true);
+        if (!ok) return;
+      }
+      const res = await fetch("/api/render-video-only", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ episodeId: document.getElementById("epId").value.trim() || timelineEpisode?.episodeId || "video-custom" }),
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        alert(d.error || "Erreur re-rendu MP4");
+      }
+    }
+
+    async function loadCurrentTimeline() {
+      try {
+        const res = await fetch("/api/episode/current");
+        const data = await res.json();
+        const box = document.getElementById("timelineBox");
+        if (!data.exists || !data.episode) {
+          box.classList.add("hidden");
+          return;
+        }
+        timelineEpisode = data.episode;
+        timelineWords = (data.episode.words || []).map(w => ({ ...w }));
+        timelineDirty = false;
+        box.classList.remove("hidden");
+
+        const audioEl = document.getElementById("timelineAudio");
+        if (data.audioUrl) {
+          audioEl.src = data.audioUrl;
+          audioEl.ontimeupdate = highlightPlayingWord;
+        }
+        renderTimelineEditor();
+      } catch {}
+    }
+
+    function renderTimelineEditor() {
+      if (!timelineEpisode) return;
+      const dur = Number(timelineEpisode.durationSec || 0);
+      document.getElementById("tlMeta").textContent = `${timelineWords.length} mots • ${dur.toFixed(1)} s • ${timelineEpisode.episodeId || ""}`;
+
+      const colors = ["#d97757", "#10b981", "#3b82f6", "#a855f7", "#f59e0b", "#ec4899"];
+      const bar = document.getElementById("tlScenesBar");
+      const scs = timelineEpisode.scenes || [];
+      bar.innerHTML = scs.map((sc, idx) => {
+        const pct = dur > 0 ? Math.max(4, ((sc.end - sc.start) / dur) * 100) : (100 / Math.max(1, scs.length));
+        return `<div class="tl-seg" style="width:${pct}%;background:${colors[idx % colors.length]};" title="${(sc.headline || sc.id).replace(/"/g, "&quot;")} (${sc.start.toFixed(1)}s–${sc.end.toFixed(1)}s)" onclick="seekTimeline(${sc.start})"></div>`;
+      }).join("");
+
+      const chips = document.getElementById("tlWordChips");
+      chips.innerHTML = timelineWords.map((w, idx) => {
+        const safeVal = String(w.text || "").replace(/"/g, "&quot;");
+        const wCh = Math.max(3, Math.min(20, String(w.text || "").length + 1));
+        return `
+          <span class="word-chip ${w._edited ? "edited" : ""}" id="wchip-${idx}">
+            <span class="wc-t" title="Écouter à ${Number(w.start).toFixed(2)}s" onclick="seekTimeline(${Number(w.start)})">${Number(w.start).toFixed(1)}s</span>
+            <input value="${safeVal}" style="width:${wCh}ch;" oninput="editTimelineWord(${idx}, this)" />
+            <button class="wc-del" title="Supprimer ce mot" onclick="deleteTimelineWord(${idx})">×</button>
+          </span>
+        `;
+      }).join("");
+    }
+
+    function seekTimeline(sec) {
+      const audioEl = document.getElementById("timelineAudio");
+      if (!audioEl || !audioEl.src) return;
+      audioEl.currentTime = Math.max(0, Number(sec) || 0);
+      audioEl.play().catch(() => {});
+    }
+
+    function editTimelineWord(idx, inputEl) {
+      if (!timelineWords[idx]) return;
+      timelineWords[idx].text = inputEl.value;
+      timelineWords[idx]._edited = true;
+      timelineDirty = true;
+      inputEl.style.width = Math.max(3, Math.min(20, inputEl.value.length + 1)) + "ch";
+      const chip = document.getElementById("wchip-" + idx);
+      if (chip) chip.classList.add("edited");
+    }
+
+    function deleteTimelineWord(idx) {
+      timelineWords.splice(idx, 1);
+      timelineDirty = true;
+      renderTimelineEditor();
+    }
+
+    function highlightPlayingWord() {
+      const audioEl = document.getElementById("timelineAudio");
+      if (!audioEl) return;
+      const t = audioEl.currentTime;
+      for (let i = 0; i < timelineWords.length; i++) {
+        const chip = document.getElementById("wchip-" + i);
+        if (!chip) continue;
+        const w = timelineWords[i];
+        chip.classList.toggle("playing", t >= w.start - 0.04 && t <= w.end + 0.04);
+      }
+    }
+
+    async function saveTimelineEdits(silent) {
+      const btn = document.getElementById("saveCaptionsBtn");
+      try {
+        const payload = {
+          words: timelineWords.map(w => ({ text: w.text, start: w.start, end: w.end })),
+          brand: document.getElementById("epBrand").value.trim() || undefined,
+          themeId: document.getElementById("epTheme").value || undefined,
+          captionPosition: document.getElementById("epCaptions").value,
+          showMascot: document.getElementById("epMascot").checked,
+          ctaPrefix: document.getElementById("epCtaPrefix").value.trim() || "Commente",
+          ctaKeyword: document.getElementById("epCtaKeyword").value.trim(),
+        };
+        const res = await fetch("/api/episode/save-captions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur sauvegarde");
+        timelineDirty = false;
+        timelineWords.forEach(w => delete w._edited);
+        renderTimelineEditor();
+        if (!silent && btn) {
+          btn.textContent = "✅ Sauvé !";
+          setTimeout(() => { btn.textContent = "💾 Sauvegarder"; }, 1800);
+        }
+        return true;
+      } catch (err) {
+        alert("Erreur sauvegarde sous-titres : " + err.message);
+        return false;
+      }
+    }
+
     function connectSSE() {
       const ev = new EventSource("/api/render/stream");
       ev.onmessage = (e) => {
@@ -1244,10 +1484,15 @@
         document.getElementById("progBar").style.width = (j.progress || 0) + "%";
         document.getElementById("pctLabel").textContent = (j.progress || 0) + " %";
         const btn = document.getElementById("renderBtn");
+        const pBtn = document.getElementById("prepAudioBtn");
+        const rBtn = document.getElementById("reRenderBtn");
         btn.disabled = !!j.running;
+        if (pBtn) pBtn.disabled = !!j.running;
+        if (rBtn) rBtn.disabled = !!j.running;
         btn.textContent = j.running ? "⏳ Génération en cours..." : "🚀 Générer Voix + Vidéo 60 FPS";
         document.getElementById("stageLabel").textContent =
           j.stage === "audio" ? "Synthèse vocale + synchro Faster-Whisper..." :
+          j.stage === "audio_ready" ? "✏️ Audio prêt ! Corrige les sous-titres puis clique Re-rendre MP4" :
           j.stage === "remotion" ? "Rendu Remotion 1080×1920 @ 60 FPS..." :
           j.stage === "done" ? "✅ Vidéo terminée & copiée dans Documents !" :
           j.stage === "error" ? "❌ Erreur : " + j.error : "Prêt à générer";
@@ -1255,6 +1500,9 @@
         if (j.logs && j.logs.length) {
           lb.textContent = j.logs.join("\n");
           lb.scrollTop = lb.scrollHeight;
+        }
+        if (j.stage === "audio_ready" || j.stage === "done") {
+          loadCurrentTimeline();
         }
         if (j.stage === "done" && j.outputVideo) {
           const pb = document.getElementById("previewBox");
