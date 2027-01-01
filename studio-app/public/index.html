@@ -703,6 +703,7 @@
     let timelineEpisode = null;
     let timelineWords = [];
     let timelineDirty = false;
+    let lastWordIdx = -1;
 
     function switchTab(id) {
       document.querySelectorAll("main > section").forEach(s => s.classList.add("hidden"));
@@ -1525,6 +1526,7 @@
         timelineEpisode = data.episode;
         timelineWords = (data.episode.words || []).map(w => ({ ...w }));
         timelineDirty = false;
+        lastWordIdx = -1;
         box.classList.remove("hidden");
 
         const audioEl = document.getElementById("timelineAudio");
@@ -1552,6 +1554,7 @@
       }).join("");
 
       const chips = document.getElementById("tlWordChips");
+      lastWordIdx = -1;
       chips.innerHTML = timelineWords.map((w, idx) => {
         const startNum = Number(w.start) || 0;
         const safeVal = escapeHtml(w.text || "");
@@ -1591,14 +1594,48 @@
 
     function highlightPlayingWord() {
       const audioEl = document.getElementById("timelineAudio");
-      if (!audioEl) return;
+      if (!audioEl || !timelineWords.length) return;
       const t = audioEl.currentTime;
-      for (let i = 0; i < timelineWords.length; i++) {
-        const chip = document.getElementById("wchip-" + i);
-        if (!chip) continue;
-        const w = timelineWords[i];
-        chip.classList.toggle("playing", t >= w.start - 0.04 && t <= w.end + 0.04);
+
+      let nextIdx = -1;
+      if (lastWordIdx >= 0 && lastWordIdx < timelineWords.length) {
+        const cur = timelineWords[lastWordIdx];
+        if (t >= cur.start - 0.04 && t <= cur.end + 0.04) {
+          return;
+        }
+        if (lastWordIdx + 1 < timelineWords.length) {
+          const nxt = timelineWords[lastWordIdx + 1];
+          if (t >= nxt.start - 0.04 && t <= nxt.end + 0.04) {
+            nextIdx = lastWordIdx + 1;
+          }
+        }
       }
+
+      if (nextIdx === -1) {
+        let lo = 0;
+        let hi = timelineWords.length - 1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const w = timelineWords[mid];
+          if (t < w.start - 0.04) {
+            hi = mid - 1;
+          } else if (t > w.end + 0.04) {
+            lo = mid + 1;
+          } else {
+            nextIdx = mid;
+            break;
+          }
+        }
+      }
+
+      if (nextIdx === lastWordIdx) return;
+      if (lastWordIdx >= 0) {
+        document.getElementById("wchip-" + lastWordIdx)?.classList.remove("playing");
+      }
+      if (nextIdx >= 0) {
+        document.getElementById("wchip-" + nextIdx)?.classList.add("playing");
+      }
+      lastWordIdx = nextIdx;
     }
 
     async function saveTimelineEdits(silent) {
@@ -1688,7 +1725,7 @@
       const gg = document.getElementById("galleryGrid");
       gg.innerHTML = st.videos.map(v => `
         <div class="vid-card">
-          <video class="player" controls preload="metadata" src="${escapeHtml(v.url)}"></video>
+          <video class="player" controls preload="none" src="${escapeHtml(v.url)}"></video>
           <div style="font-weight:800;font-size:14px;word-break:break-all;">${escapeHtml(v.name)}</div>
           <div style="font-size:12px;color:var(--muted);">${escapeHtml(v.sizeMB)} Mo</div>
         </div>
