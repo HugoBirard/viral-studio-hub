@@ -1254,11 +1254,21 @@
     function playFishSample(idx) {
       const it = fishResults[idx];
       if (!it || !it.sampleUrl) return;
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(String(it.sampleUrl));
+      } catch {
+        return;
+      }
+      const host = parsedUrl.hostname.toLowerCase().replace(/\.$/, "");
+      if (parsedUrl.protocol !== "https:" || !(host === "fish.audio" || host.endsWith(".fish.audio"))) {
+        return;
+      }
       const lbl = document.getElementById("libAudioLabel");
       const la = document.getElementById("libAudioPlayer");
       lbl.textContent = `🔊 Démo originale de l'auteur Fish Audio : ${it.title} (clique sur « ▶ Tester ma phrase » pour lire ton texte !)`;
       lbl.style.color = "#60a5fa";
-      la.src = it.sampleUrl;
+      la.src = parsedUrl.href;
       la.play().catch(() => {});
     }
 

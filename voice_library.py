@@ -48,7 +48,20 @@ PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
 
 SAFE_VOICE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 MAX_FISH_DOWNLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
+MAX_FISH_SEARCH_BYTES = 2 * 1024 * 1024     # 2 MB
+MAX_MEDIA_DOWNLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 ALLOWED_FISH_DOMAINS = ("fish.audio",)
+ALLOWED_YTDLP_EXTRACTORS = [
+    "youtube",
+    "youtube:tab",
+    "Instagram",
+    "TikTok",
+    "Soundcloud",
+    "Vimeo",
+    "Twitch.*",
+    "twitter",
+    "X",
+]
 ALLOWED_MEDIA_DOMAINS = (
     "youtube.com",
     "youtu.be",
@@ -513,12 +526,28 @@ def get_voice(voice_id: str) -> dict[str, Any]:
     return all_v[0]
 
 
+def _is_allowed_https_url_syntax(url: str, allowed_domains: tuple[str, ...]) -> bool:
+    """Fast syntactic validation for returned sample URLs (https:// on allowlisted domains, no userinfo/non-443 port)."""
+    try:
+        parsed = urllib.parse.urlsplit(str(url or "").strip())
+    except Exception:
+        return False
+    if parsed.scheme.lower() != "https":
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    if parsed.port not in (None, 443):
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return bool(host) and any(host == d or host.endswith(f".{d}") for d in allowed_domains)
+
+
 def clean_voice_sample(src: Path, dst: Path, start_s: float = 0.0, duration_s: float = 12.0) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     args: list[str] = []
     if start_s > 0:
         args.extend(["-ss", f"{start_s:.2f}"])
-    args.extend(["-i", str(src)])
+    args.extend(["-protocol_whitelist", "file,pipe", "-i", str(src)])
     if duration_s > 0:
         args.extend(["-t", f"{duration_s:.2f}"])
     args.extend(
@@ -585,27 +614,45 @@ def download_audio_from_url(url: str, tmp_dir: Path) -> Path:
     stem = f"dl_{int(time.time())}_{hashlib.md5(url.encode('utf-8')).hexdigest()[:8]}"
     out_tmpl = str(tmp_dir / f"{stem}.%(ext)s")
 
+    def _match_filter(info: dict[str, Any], *, incomplete: bool = False) -> str | None:
+        if info.get("is_live"):
+            return "Live streams not allowed"
+        proto = str(info.get("protocol") or "").lower()
+        if proto and not (proto == "https" or proto.startswith("https+") or proto == "m3u8_native"):
+            return f"Protocol not allowed: {proto}"
+        media_url = info.get("url")
+        if isinstance(media_url, str) and media_url and not media_url.lower().startswith("https://"):
+            return "Only HTTPS media streams are allowed"
+        return None
+
     ydl_opts: dict[str, Any] = {
-        "format": "bestaudio/best",
+        "format": "bestaudio[protocol=https]/bestaudio[protocol=m3u8_native]/best[protocol=https]/bestaudio/best",
         "outtmpl": out_tmpl,
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
         "ffmpeg_location": imageio_ffmpeg.get_ffmpeg_exe(),
         "socket_timeout": 25,
-        "max_filesize": 50 * 1024 * 1024,
+        "max_filesize": MAX_MEDIA_DOWNLOAD_BYTES,
+        "allowed_extractors": ALLOWED_YTDLP_EXTRACTORS,
+        "match_filter": _match_filter,
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=True)
         fname = ydl.prepare_filename(info)
 
     p = Path(fname)
-    if p.exists():
-        return p
-    matches = sorted(tmp_dir.glob(f"{stem}.*"))
-    if matches:
-        return matches[0]
-    raise RuntimeError("Impossible de récupérer la piste audio depuis ce lien.")
+    if not p.exists():
+        matches = sorted(tmp_dir.glob(f"{stem}.*"))
+        if matches:
+            p = matches[0]
+        else:
+            raise RuntimeError("Impossible de récupérer la piste audio depuis ce lien.")
+
+    if p.stat().st_size > MAX_MEDIA_DOWNLOAD_BYTES:
+        p.unlink(missing_ok=True)
+        raise ValueError("Fichier audio téléchargé trop volumineux (max 50 Mo).")
+    return p
 
 
 def clone_from_url_custom(url: str, name: str, emoji: str = "🎭", desc: str = "", start_s: float = 0.0, duration_s: float = 12.0) -> dict[str, Any]:
@@ -628,9 +675,6 @@ def clone_from_url_upgrade(url: str, voice_id: str, start_s: float = 0.0, durati
 
 def fish_search(query: str = "", language: str = "fr", page_size: int = 18, sort_by: str = "task_count") -> dict[str, Any]:
     """Query Fish Audio public voice catalog (no API key required)."""
-    import urllib.parse
-    import urllib.request
-
     params: dict[str, Any] = {
         "page_size": max(1, min(30, int(page_size))),
         "sort_by": sort_by or "task_count",
@@ -640,10 +684,20 @@ def fish_search(query: str = "", language: str = "fr", page_size: int = 18, sort
     if query and query.strip():
         params["title"] = query.strip()
 
-    url = "https://api.fish.audio/model?" + urllib.parse.urlencode(params)
+    url = _validate_public_https_url(
+        "https://api.fish.audio/model?" + urllib.parse.urlencode(params),
+        ALLOWED_FISH_DOMAINS,
+    )
+    opener = urllib.request.build_opener(_SafeNoRedirectOrAllowlistedHandler(ALLOWED_FISH_DOMAINS, max_redirects=2))
     req = urllib.request.Request(url, headers={"User-Agent": "ViralStudioHub/1.0"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        data = json.loads(r.read().decode("utf-8"))
+    with opener.open(req, timeout=15) as r:
+        content_len = r.headers.get("Content-Length")
+        if content_len and content_len.isdigit() and int(content_len) > MAX_FISH_SEARCH_BYTES:
+            raise ValueError("Réponse Fish Audio trop volumineuse (max 2 Mo).")
+        raw = r.read(MAX_FISH_SEARCH_BYTES + 1)
+        if len(raw) > MAX_FISH_SEARCH_BYTES:
+            raise ValueError("Réponse Fish Audio trop volumineuse (max 2 Mo).")
+        data = json.loads(raw.decode("utf-8"))
 
     items: list[dict[str, Any]] = []
     for it in data.get("items", []):
@@ -651,8 +705,9 @@ def fish_search(query: str = "", language: str = "fr", page_size: int = 18, sort
         audio_url = None
         sample_text = ""
         for s in samples:
-            if s.get("audio"):
-                audio_url = s["audio"]
+            cand = s.get("audio")
+            if cand and _is_allowed_https_url_syntax(cand, ALLOWED_FISH_DOMAINS):
+                audio_url = str(cand).strip()
                 sample_text = s.get("text") or ""
                 break
         if not audio_url:
