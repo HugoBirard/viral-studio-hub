@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { trackFeature } from "./telemetry.mjs";
@@ -199,10 +201,55 @@ const DOCS_DIR = path.join(os.homedir(), "Documents", "Creations-Antigravity");
 const DOCS_VIDEOS = path.join(DOCS_DIR, "Videos");
 const DOCS_TOOLS = path.join(DOCS_DIR, "Outils-Studio-IA");
 const PUBLIC_UI = path.join(__dirname, "public");
+const PUBLIC_UI_REAL = fs.realpathSync(PUBLIC_UI);
+const INDEX_HTML_REAL = path.join(PUBLIC_UI_REAL, "index.html");
+const INDEX_HTML_CACHED = (() => {
+  try {
+    const html = fs.readFileSync(INDEX_HTML_REAL, "utf8");
+    const metaTag = `<meta name="vsh-token" content="${SESSION_TOKEN}" />`;
+    return html.includes("<head>")
+      ? html.replace("<head>", `<head>\n  ${metaTag}`)
+      : `${metaTag}\n${html}`;
+  } catch {
+    return null;
+  }
+})();
 const UPLOADS_DIR = path.join(REMOTION_DIR, "public", "uploads");
+const MAX_PREVIEW_FILES = 50;
+const VOICE_WORKER_IDLE_MS = 5 * 60 * 1000;
+const SSE_THROTTLE_MS = 150;
 
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 fs.mkdirSync(DOCS_VIDEOS, { recursive: true });
+
+let cachedVoicesPayload = null;
+function invalidateVoicesCache() {
+  cachedVoicesPayload = null;
+}
+
+function prunePreviewDir() {
+  try {
+    const entries = fs
+      .readdirSync(PREVIEW_DIR)
+      .filter((f) => f.toLowerCase().endsWith(".wav"))
+      .map((f) => {
+        const full = path.join(PREVIEW_DIR, f);
+        try {
+          const st = fs.statSync(full);
+          return { full, mtimeMs: st.mtimeMs };
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    if (entries.length <= MAX_PREVIEW_FILES) return;
+    entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const excess = entries.length - MAX_PREVIEW_FILES;
+    for (let i = 0; i < excess; i++) {
+      try { fs.unlinkSync(entries[i].full); } catch {}
+    }
+  } catch {}
+}
 
 // Live render job state
 let currentJob = {
@@ -214,8 +261,16 @@ let currentJob = {
   error: null,
 };
 const sseClients = new Set();
+let sseFlushTimer = null;
+let sseLastSentAt = 0;
 
-function broadcastJob() {
+function flushBroadcastJob() {
+  if (sseFlushTimer) {
+    clearTimeout(sseFlushTimer);
+    sseFlushTimer = null;
+  }
+  sseLastSentAt = Date.now();
+  if (sseClients.size === 0) return;
   const payload = `data: ${JSON.stringify(currentJob)}\n\n`;
   for (const res of sseClients) {
     try {
@@ -223,6 +278,25 @@ function broadcastJob() {
     } catch {
       sseClients.delete(res);
     }
+  }
+}
+
+function broadcastJob(forceImmediate = false) {
+  if (sseClients.size === 0) return;
+  const isTransition =
+    forceImmediate ||
+    currentJob.stage === "done" ||
+    currentJob.stage === "error" ||
+    currentJob.stage === "audio_ready";
+  if (isTransition) {
+    flushBroadcastJob();
+    return;
+  }
+  const elapsed = Date.now() - sseLastSentAt;
+  if (elapsed >= SSE_THROTTLE_MS) {
+    flushBroadcastJob();
+  } else if (!sseFlushTimer) {
+    sseFlushTimer = setTimeout(flushBroadcastJob, SSE_THROTTLE_MS - elapsed);
   }
 }
 
@@ -650,6 +724,33 @@ function readBodyBuffer(req, maxBytes = 150 * 1024 * 1024) {
   });
 }
 
+async function streamRequestToFile(req, destPath, maxBytes = 150 * 1024 * 1024) {
+  const cl = Number(req.headers["content-length"]);
+  if (Number.isFinite(cl) && cl > maxBytes) {
+    req.resume();
+    throw new Error("File too large");
+  }
+  let total = 0;
+  const byteLimiter = new Transform({
+    transform(chunk, _enc, cb) {
+      total += chunk.length;
+      if (total > maxBytes) {
+        cb(new Error("File too large"));
+        return;
+      }
+      cb(null, chunk);
+    },
+  });
+  const ws = fs.createWriteStream(destPath, { flags: "wx" });
+  try {
+    await pipeline(req, byteLimiter, ws);
+    return total;
+  } catch (err) {
+    try { fs.unlinkSync(destPath); } catch {}
+    throw err;
+  }
+}
+
 function listVideos() {
   const seen = new Map();
   for (const dir of [DOCS_VIDEOS, path.join(REMOTION_DIR, "out")]) {
@@ -835,11 +936,34 @@ async function startRenderPipeline(episode, mode = "full") {
 // Persistent single-process voice preview worker (serialized queue -> zero GPU OOM, warm ~2-3s Chatterbox!)
 let voiceWorker = null;
 let voiceWorkerBuf = "";
+let voiceWorkerIdleTimer = null;
 let voiceReqSeq = 1;
 const voicePending = new Map();
 let voiceQueue = Promise.resolve();
 
+function resetVoiceWorkerIdleTimer() {
+  if (voiceWorkerIdleTimer) {
+    clearTimeout(voiceWorkerIdleTimer);
+    voiceWorkerIdleTimer = null;
+  }
+  if (!voiceWorker) return;
+  voiceWorkerIdleTimer = setTimeout(() => {
+    voiceWorkerIdleTimer = null;
+    if (voiceWorker && voicePending.size === 0) {
+      console.log("[VSH] Worker vocal inactif depuis 5 min -> arrêt automatique pour libérer GPU/RAM.");
+      stopVoiceWorker();
+    }
+  }, VOICE_WORKER_IDLE_MS);
+  if (typeof voiceWorkerIdleTimer.unref === "function") {
+    voiceWorkerIdleTimer.unref();
+  }
+}
+
 function stopVoiceWorker() {
+  if (voiceWorkerIdleTimer) {
+    clearTimeout(voiceWorkerIdleTimer);
+    voiceWorkerIdleTimer = null;
+  }
   if (voiceWorker) {
     try { voiceWorker.kill(); } catch {}
     voiceWorker = null;
@@ -852,10 +976,14 @@ function stopVoiceWorker() {
 }
 
 function ensureVoiceWorker() {
-  if (voiceWorker && !voiceWorker.killed && voiceWorker.exitCode === null) return voiceWorker;
+  if (voiceWorker && !voiceWorker.killed && voiceWorker.exitCode === null) {
+    resetVoiceWorkerIdleTimer();
+    return voiceWorker;
+  }
   const child = spawn(PYTHON_EXE, ["-u", VOICE_LIB_PY, "worker"], { cwd: REMOTION_DIR, windowsHide: true, env: PY_ENV });
   voiceWorker = child;
   voiceWorkerBuf = "";
+  resetVoiceWorkerIdleTimer();
 
   child.stdout.on("data", (chunk) => {
     voiceWorkerBuf += chunk.toString("utf8");
@@ -879,7 +1007,13 @@ function ensureVoiceWorker() {
   child.stderr.on("data", () => {});
 
   child.on("close", () => {
-    if (voiceWorker === child) voiceWorker = null;
+    if (voiceWorker === child) {
+      voiceWorker = null;
+      if (voiceWorkerIdleTimer) {
+        clearTimeout(voiceWorkerIdleTimer);
+        voiceWorkerIdleTimer = null;
+      }
+    }
     for (const [, entry] of voicePending) {
       entry.reject(new Error("Le moteur vocal s'est fermé de façon inattendue, réessaie."));
     }
@@ -902,8 +1036,8 @@ function runVoicePreviewSerialized(voiceId, text, outFile) {
         }
       }, 95000);
       voicePending.set(id, {
-        resolve: (v) => { clearTimeout(timer); resolve(v); },
-        reject: (e) => { clearTimeout(timer); reject(e); },
+        resolve: (v) => { clearTimeout(timer); resetVoiceWorkerIdleTimer(); resolve(v); },
+        reject: (e) => { clearTimeout(timer); resetVoiceWorkerIdleTimer(); reject(e); },
       });
       child.stdin.write(JSON.stringify({ id, voiceId, text, out: outFile }) + "\n");
     });
@@ -984,14 +1118,19 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === "/api/voices" && req.method === "GET") {
-      const rawOut = await runPythonCapture([VOICE_LIB_PY, "list"]);
-      const data = JSON.parse(rawOut);
+      if (!cachedVoicesPayload) {
+        const rawOut = await runPythonCapture([VOICE_LIB_PY, "list"]);
+        cachedVoicesPayload = JSON.parse(rawOut);
+      }
       const favList = loadVoiceFavorites();
       const favSet = new Set(favList);
-      if (Array.isArray(data.voices)) {
-        data.voices = data.voices.map((v) => ({ ...v, favorite: favSet.has(v.id) }));
-      }
-      data.favorites = favList;
+      const data = {
+        ...cachedVoicesPayload,
+        voices: Array.isArray(cachedVoicesPayload.voices)
+          ? cachedVoicesPayload.voices.map((v) => ({ ...v, favorite: favSet.has(v.id) }))
+          : [],
+        favorites: favList,
+      };
       return sendJson(res, 200, data);
     }
 
@@ -1025,6 +1164,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, { ok: true, audioUrl: `/media/voice-preview/${encodeURIComponent(outName)}`, elapsedSec: 0.01, cached: true });
       }
       const parsed = await runVoicePreviewSerialized(safeId, phrase, outFile);
+      prunePreviewDir();
       return sendJson(res, 200, { ok: true, audioUrl: `/media/voice-preview/${encodeURIComponent(outName)}`, elapsedSec: parsed.elapsedSec });
     }
 
@@ -1034,9 +1174,8 @@ const server = http.createServer(async (req, res) => {
       const desc = urlObj.searchParams.get("desc") || "";
       const fname = sanitizeUploadFilename(urlObj.searchParams.get("fileName") || "sample.wav", ALLOWED_AUDIO_UPLOAD_EXTS, "sample");
       if (!fname) return sendJson(res, 400, { ok: false, error: "Extension de fichier audio/vidéo non autorisée." });
-      const buf = await readBodyBuffer(req);
-      const tmpIn = path.join(ASSETS_DIR, `_custom_${Date.now()}_${fname}`);
-      fs.writeFileSync(tmpIn, buf);
+      const tmpIn = path.join(ASSETS_DIR, `_custom_${Date.now()}_${crypto.randomBytes(4).toString("hex")}_${fname}`);
+      await streamRequestToFile(req, tmpIn);
       try {
         const rawOut = await runPythonCapture([
           VOICE_LIB_PY,
@@ -1046,6 +1185,7 @@ const server = http.createServer(async (req, res) => {
           `--emoji=${emoji}`,
           `--desc=${desc}`,
         ]);
+        invalidateVoicesCache();
         const lines = rawOut.split(/\r?\n/).filter(Boolean);
         return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
       } finally {
@@ -1058,9 +1198,8 @@ const server = http.createServer(async (req, res) => {
       if (!isSafeId(voiceId)) return sendJson(res, 400, { ok: false, error: "voiceId invalide" });
       const fname = sanitizeUploadFilename(urlObj.searchParams.get("fileName") || "sample.wav", ALLOWED_AUDIO_UPLOAD_EXTS, "sample");
       if (!fname) return sendJson(res, 400, { ok: false, error: "Extension de fichier audio/vidéo non autorisée." });
-      const buf = await readBodyBuffer(req);
-      const tmpIn = path.join(ASSETS_DIR, `_clone_${Date.now()}_${fname}`);
-      fs.writeFileSync(tmpIn, buf);
+      const tmpIn = path.join(ASSETS_DIR, `_clone_${Date.now()}_${crypto.randomBytes(4).toString("hex")}_${fname}`);
+      await streamRequestToFile(req, tmpIn);
       try {
         const rawOut = await runPythonCapture([
           VOICE_LIB_PY,
@@ -1068,6 +1207,7 @@ const server = http.createServer(async (req, res) => {
           `--voice-id=${voiceId}`,
           `--file=${tmpIn}`,
         ]);
+        invalidateVoicesCache();
         const lines = rawOut.split(/\r?\n/).filter(Boolean);
         return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
       } finally {
@@ -1120,6 +1260,7 @@ const server = http.createServer(async (req, res) => {
         ];
       }
       const rawOut = await runPythonCapture(pyArgs);
+      invalidateVoicesCache();
       const lines = rawOut.split(/\r?\n/).filter(Boolean);
       return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
     }
@@ -1157,6 +1298,7 @@ const server = http.createServer(async (req, res) => {
         `--emoji=${String(body.emoji || "🐟")}`,
         `--desc=${String(body.desc || "")}`,
       ]);
+      invalidateVoicesCache();
       const lines = rawOut.split(/\r?\n/).filter(Boolean);
       return sendJson(res, 200, JSON.parse(lines[lines.length - 1]));
     }
@@ -1167,6 +1309,7 @@ const server = http.createServer(async (req, res) => {
       const safeId = String(voiceId || "");
       if (!isSafeId(safeId)) return sendJson(res, 400, { ok: false, error: "voiceId invalide" });
       const rawOut = await runPythonCapture([VOICE_LIB_PY, "delete", `--voice-id=${safeId}`]);
+      invalidateVoicesCache();
       const favs = loadVoiceFavorites().filter((id) => id !== safeId);
       saveVoiceFavorites(favs);
       const lines = rawOut.split(/\r?\n/).filter(Boolean);
@@ -1282,19 +1425,31 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 400, { ok: false, error: "Lien symbolique ou chemin interdit." });
         }
       }
-      const buf = await readBodyBuffer(req);
-      fs.writeFileSync(targetPath, buf);
+      const tmpPath = path.join(uploadsReal, `._tmp_${Date.now()}_${crypto.randomBytes(6).toString("hex")}`);
+      await streamRequestToFile(req, tmpPath);
+      try {
+        if (fs.existsSync(targetPath)) {
+          const lst = fs.lstatSync(targetPath);
+          if (lst.isSymbolicLink() || !isWithinDir(targetPath, uploadsReal)) {
+            throw new Error("Lien symbolique ou chemin interdit.");
+          }
+        }
+        fs.renameSync(tmpPath, targetPath);
+      } catch (err) {
+        try { fs.unlinkSync(tmpPath); } catch {}
+        throw err;
+      }
       return sendJson(res, 200, { ok: true, staticPath: `uploads/${filename}`, filename });
     }
 
     if (p === "/api/upload-voice" && req.method === "POST") {
       const filename = sanitizeUploadFilename(urlObj.searchParams.get("name") || "voice.wav", ALLOWED_AUDIO_UPLOAD_EXTS, "voice");
       if (!filename) return sendJson(res, 400, { ok: false, error: "Extension de fichier audio non autorisée." });
-      const buf = await readBodyBuffer(req);
-      const tmpIn = path.join(ASSETS_DIR, `_upload_${Date.now()}_${filename}`);
-      fs.writeFileSync(tmpIn, buf);
+      const tmpIn = path.join(ASSETS_DIR, `_upload_${Date.now()}_${crypto.randomBytes(4).toString("hex")}_${filename}`);
+      await streamRequestToFile(req, tmpIn);
       try {
         await runProcess(PYTHON_EXE, [VOICE_STUDIO_PY, "--import-file", tmpIn, "--start", "0", "--duration", "11"], REMOTION_DIR);
+        invalidateVoicesCache();
       } finally {
         try { fs.unlinkSync(tmpIn); } catch {}
       }
@@ -1412,19 +1567,21 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    const publicReal = fs.realpathSync(PUBLIC_UI);
     const relPath = p === "/" ? "index.html" : p.replace(/^\/+/, "");
-    const candidate = path.resolve(publicReal, relPath);
-    if (isPathPrefixWithin(candidate, publicReal) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+    const candidate = path.resolve(PUBLIC_UI_REAL, relPath);
+    if (isPathPrefixWithin(candidate, PUBLIC_UI_REAL) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
       const realFile = fs.realpathSync(candidate);
-      if (isWithinDir(realFile, publicReal)) {
+      if (isWithinDir(realFile, PUBLIC_UI_REAL)) {
         const ext = path.extname(realFile).toLowerCase();
-        if (realFile === path.join(publicReal, "index.html")) {
-          const html = fs.readFileSync(realFile, "utf8");
-          const metaTag = `<meta name="vsh-token" content="${SESSION_TOKEN}" />`;
-          const injected = html.includes("<head>")
-            ? html.replace("<head>", `<head>\n  ${metaTag}`)
-            : `${metaTag}\n${html}`;
+        if (realFile === INDEX_HTML_REAL) {
+          let injected = INDEX_HTML_CACHED;
+          if (injected === null) {
+            const html = fs.readFileSync(realFile, "utf8");
+            const metaTag = `<meta name="vsh-token" content="${SESSION_TOKEN}" />`;
+            injected = html.includes("<head>")
+              ? html.replace("<head>", `<head>\n  ${metaTag}`)
+              : `${metaTag}\n${html}`;
+          }
           res.writeHead(200, {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
@@ -1452,12 +1609,31 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     console.error("[VSH Server Error]", err);
     if (!res.headersSent) {
-      sendJson(res, 500, { error: "Erreur interne du serveur." });
+      if (err && err.message === "File too large") {
+        sendJson(res, 413, { ok: false, error: "Fichier trop volumineux (limite 150 Mo)." });
+      } else {
+        sendJson(res, 500, { error: "Erreur interne du serveur." });
+      }
     } else if (!res.writableEnded) {
       res.end();
     }
   }
 });
+
+function handleGracefulShutdown(signal) {
+  console.log(`[VSH] Signal ${signal} reçu — arrêt du worker vocal et du serveur...`);
+  if (sseFlushTimer) {
+    clearTimeout(sseFlushTimer);
+    sseFlushTimer = null;
+  }
+  stopVoiceWorker();
+  server.close(() => process.exit(0));
+  const forceExit = setTimeout(() => process.exit(0), 2000);
+  if (typeof forceExit.unref === "function") forceExit.unref();
+}
+
+process.on("SIGINT", () => handleGracefulShutdown("SIGINT"));
+process.on("SIGTERM", () => handleGracefulShutdown("SIGTERM"));
 
 server.listen(PORT, "127.0.0.1", () => {
   trackFeature("app.launch");

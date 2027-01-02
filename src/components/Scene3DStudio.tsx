@@ -42,12 +42,47 @@ function mulberry32(seed: number) {
   };
 }
 
-interface EngineState {
+interface RendererContext {
   renderer: THREE.WebGLRenderer;
+  pmrem: THREE.PMREMGenerator;
+  envRT: THREE.WebGLRenderTarget;
+}
+
+interface SceneState {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   update: (tGlobal: number, tLocal: number, enter: number, pulse: number) => void;
-  dispose: () => void;
+}
+
+function disposeSceneResources(scene: THREE.Scene) {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+
+  scene.traverse((obj) => {
+    const renderable = obj as THREE.Mesh | THREE.LineSegments | THREE.Points;
+    if (renderable.geometry && typeof renderable.geometry.dispose === "function") {
+      geometries.add(renderable.geometry);
+    }
+    const mat = renderable.material;
+    if (mat) {
+      const matList = Array.isArray(mat) ? mat : [mat];
+      for (const m of matList) {
+        if (!m || materials.has(m)) continue;
+        materials.add(m);
+        for (const val of Object.values(m)) {
+          if (val && typeof val === "object" && (val as THREE.Texture).isTexture) {
+            textures.add(val as THREE.Texture);
+          }
+        }
+      }
+    }
+  });
+
+  textures.forEach((tex) => tex.dispose());
+  materials.forEach((mat) => mat.dispose());
+  geometries.forEach((geo) => geo.dispose());
+  scene.clear();
 }
 
 function buildStudio3DStage(
@@ -109,7 +144,9 @@ function buildStudio3DStage(
   heroGroup.add(core);
 
   // Glowing edges wireframe on hero cube
-  const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(2.2, 2.2, 2.2));
+  const edgeSrcGeo = new THREE.BoxGeometry(2.2, 2.2, 2.2);
+  const edgeGeo = new THREE.EdgesGeometry(edgeSrcGeo);
+  edgeSrcGeo.dispose();
   const edgeMat = new THREE.LineBasicMaterial({ color: accent });
   const edges = new THREE.LineSegments(edgeGeo, edgeMat);
   heroGroup.add(edges);
@@ -157,14 +194,17 @@ function buildStudio3DStage(
     roughness: 0.18,
     clearcoat: 0.9,
   });
+  const satGeo = new THREE.BoxGeometry(0.72, 0.72, 0.72);
+  const satWireSrcGeo = new THREE.BoxGeometry(0.75, 0.75, 0.75);
+  const satWireGeo = new THREE.EdgesGeometry(satWireSrcGeo);
+  satWireSrcGeo.dispose();
+  const satWireMatA = new THREE.LineBasicMaterial({ color: accent });
+  const satWireMatB = new THREE.LineBasicMaterial({ color: sec });
   const satellites: { mesh: THREE.Mesh; angle: number; radius: number; yOff: number }[] = [];
   for (let i = 0; i < 4; i++) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.72, 0.72), satMat);
+    const m = new THREE.Mesh(satGeo, satMat);
     m.castShadow = true;
-    const wire = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.75, 0.75, 0.75)),
-      new THREE.LineBasicMaterial({ color: i % 2 === 0 ? accent : sec })
-    );
+    const wire = new THREE.LineSegments(satWireGeo, i % 2 === 0 ? satWireMatA : satWireMatB);
     m.add(wire);
     scene.add(m);
     satellites.push({
@@ -264,25 +304,31 @@ function buildCity3DBlocks(
   sun.castShadow = true;
   scene.add(sun);
 
+  // Shared unit box geometry + shared palette/roof/window materials (massive geometry/material reduction)
+  const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+
   // City base plate
   const basePlate = new THREE.Mesh(
-    new THREE.BoxGeometry(15.5, 0.7, 15.5),
+    unitBoxGeo,
     new THREE.MeshStandardMaterial({
       color: isNight ? 0x11182c : 0x475569,
       roughness: 0.75,
       metalness: 0.15,
     })
   );
+  basePlate.scale.set(15.5, 0.7, 15.5);
   basePlate.position.y = -0.35;
   basePlate.receiveShadow = true;
   scene.add(basePlate);
 
   // Roads cross
   const roadMat = new THREE.MeshStandardMaterial({ color: isNight ? 0x1e293b : 0x2b3445, roughness: 0.9 });
-  const road1 = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.04, 1.8), roadMat);
+  const road1 = new THREE.Mesh(unitBoxGeo, roadMat);
+  road1.scale.set(15.6, 0.04, 1.8);
   road1.position.y = 0.02;
   scene.add(road1);
-  const road2 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.04, 15.6), roadMat);
+  const road2 = new THREE.Mesh(unitBoxGeo, roadMat);
+  road2.scale.set(1.8, 0.04, 15.6);
   road2.position.y = 0.02;
   scene.add(road2);
 
@@ -291,6 +337,26 @@ function buildCity3DBlocks(
     ? [0x1e3a8a, 0x312e81, 0x0f766e, 0x4c1d95, 0x1e293b, 0x0c4a6e]
     : [0xff5a5f, 0xffb703, 0x06b68a, 0x3a86ff, 0xfb8500, 0x8338ec, 0xf1f5f9];
   const winColor = isNight ? 0xfef08a : 0xe0f2fe;
+
+  const bodyMats = palette.map(
+    (col) =>
+      new THREE.MeshStandardMaterial({
+        color: col,
+        roughness: isNight ? 0.35 : 0.42,
+        metalness: isNight ? 0.45 : 0.1,
+      })
+  );
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: isNight ? 0x38bdf8 : 0xffffff,
+    emissive: isNight ? 0x38bdf8 : 0x000000,
+    emissiveIntensity: isNight ? 0.7 : 0,
+    roughness: 0.3,
+  });
+  const winMat = new THREE.MeshStandardMaterial({
+    color: winColor,
+    emissive: winColor,
+    emissiveIntensity: isNight ? 1.5 : 0.25,
+  });
 
   const rand = mulberry32(9007);
   const buildings: { group: THREE.Group; targetH: number; delay: number }[] = [];
@@ -303,47 +369,30 @@ function buildCity3DBlocks(
       const w = 1.15 + rand() * 0.45;
       const d = 1.15 + rand() * 0.45;
       const h = 1.3 + rand() * 4.4;
-      const col = palette[Math.floor(rand() * palette.length)];
+      const matIdx = Math.floor(rand() * bodyMats.length);
 
       const grp = new THREE.Group();
       grp.position.set(x, 0, z);
 
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        new THREE.MeshStandardMaterial({
-          color: col,
-          roughness: isNight ? 0.35 : 0.42,
-          metalness: isNight ? 0.45 : 0.1,
-        })
-      );
+      const body = new THREE.Mesh(unitBoxGeo, bodyMats[matIdx]);
+      body.scale.set(w, h, d);
       body.position.y = h / 2;
       body.castShadow = true;
       body.receiveShadow = true;
       grp.add(body);
 
       // Roof cap
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(w * 0.82, 0.18, d * 0.82),
-        new THREE.MeshStandardMaterial({
-          color: isNight ? 0x38bdf8 : 0xffffff,
-          emissive: isNight ? 0x38bdf8 : 0x000000,
-          emissiveIntensity: isNight ? 0.7 : 0,
-          roughness: 0.3,
-        })
-      );
+      const roof = new THREE.Mesh(unitBoxGeo, roofMat);
+      roof.scale.set(w * 0.82, 0.18, d * 0.82);
       roof.position.y = h + 0.09;
       grp.add(roof);
 
       // Glowing windows strips on front/side
       const rows = Math.min(5, Math.max(2, Math.floor(h * 1.15)));
-      const winMat = new THREE.MeshStandardMaterial({
-        color: winColor,
-        emissive: winColor,
-        emissiveIntensity: isNight ? 1.5 : 0.25,
-      });
       for (let r = 0; r < rows; r++) {
         const wy = 0.45 + r * ((h - 0.7) / Math.max(1, rows));
-        const strip = new THREE.Mesh(new THREE.BoxGeometry(w * 0.68, 0.16, d + 0.03), winMat);
+        const strip = new THREE.Mesh(unitBoxGeo, winMat);
+        strip.scale.set(w * 0.68, 0.16, d + 0.03);
         strip.position.y = wy;
         grp.add(strip);
       }
@@ -357,7 +406,7 @@ function buildCity3DBlocks(
   const carColors = [0xff4d6d, 0xfacc15, 0x38bdf8, 0x34d399];
   const cars = carColors.map((c, idx) => {
     const car = new THREE.Mesh(
-      new THREE.BoxGeometry(idx % 2 === 0 ? 0.75 : 0.42, 0.32, idx % 2 === 0 ? 0.42 : 0.75),
+      unitBoxGeo,
       new THREE.MeshStandardMaterial({
         color: c,
         emissive: isNight ? c : 0x000000,
@@ -365,6 +414,7 @@ function buildCity3DBlocks(
         roughness: 0.25,
       })
     );
+    car.scale.set(idx % 2 === 0 ? 0.75 : 0.42, 0.32, idx % 2 === 0 ? 0.42 : 0.75);
     car.position.y = 0.22;
     scene.add(car);
     return car;
@@ -573,14 +623,15 @@ function buildProduct3DShowcase(
     bars.push({ mesh, targetH: h, idx });
   });
 
-  // Floating glass monolith prism above podium
+  // Floating glass monolith prism above podium (transparent instead of transmission avoids double-pass full-frame render)
   const prism = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.85, 0),
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       metalness: 0.2,
       roughness: 0.06,
-      transmission: 0.65,
+      transparent: true,
+      opacity: 0.72,
       clearcoat: 1.0,
       emissive: accent,
       emissiveIntensity: 0.45,
@@ -618,8 +669,10 @@ export const Scene3DStudio: React.FC<Scene3DStudioProps> = ({
   const frame = useCurrentFrame();
   const { width, height, fps } = useVideoConfig();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<EngineState | null>(null);
+  const rendererRef = useRef<RendererContext | null>(null);
+  const sceneRef = useRef<SceneState | null>(null);
 
+  // Reuse ONE WebGLRenderer + PMREMGenerator + RoomEnvironment per canvas (only recreate on size change)
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -640,14 +693,37 @@ export const Scene3DStudio: React.FC<Scene3DStudioProps> = ({
 
     // Offline studio IBL reflections (no external HDRI network calls!)
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    const roomEnv = new RoomEnvironment();
+    const envRT = pmrem.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
+
+    const ctx: RendererContext = { renderer, pmrem, envRT };
+    rendererRef.current = ctx;
+
+    return () => {
+      if (sceneRef.current) {
+        disposeSceneResources(sceneRef.current.scene);
+        sceneRef.current = null;
+      }
+      envRT.dispose();
+      pmrem.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      if (rendererRef.current === ctx) rendererRef.current = null;
+    };
+  }, [width, height]);
+
+  // Swap only lightweight scene graph on type/theme change, disposing previous GPU resources cleanly
+  useLayoutEffect(() => {
+    const gpu = rendererRef.current;
+    if (!gpu) return;
 
     const scene = new THREE.Scene();
-    scene.environment = envRT.texture;
+    scene.environment = gpu.envRT.texture;
 
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 120);
 
-    let update: EngineState["update"];
+    let update: SceneState["update"];
     if (type === "city_3d_blocks") {
       update = buildCity3DBlocks(scene, camera, theme);
     } else if (type === "planet_3d_cosmos") {
@@ -658,29 +734,20 @@ export const Scene3DStudio: React.FC<Scene3DStudioProps> = ({
       update = buildStudio3DStage(scene, camera, theme);
     }
 
-    const state: EngineState = {
-      renderer,
-      scene,
-      camera,
-      update,
-      dispose: () => {
-        envRT.dispose();
-        pmrem.dispose();
-        renderer.dispose();
-      },
-    };
-    engineRef.current = state;
+    const state: SceneState = { scene, camera, update };
+    sceneRef.current = state;
 
     return () => {
-      state.dispose();
-      if (engineRef.current === state) engineRef.current = null;
+      disposeSceneResources(scene);
+      if (sceneRef.current === state) sceneRef.current = null;
     };
   }, [type, theme.id, width, height]);
 
   // Deterministic frame-by-frame WebGL draw synchronized to Remotion's frame clock
   useLayoutEffect(() => {
-    const eng = engineRef.current;
-    if (!eng) return;
+    const gpu = rendererRef.current;
+    const eng = sceneRef.current;
+    if (!gpu || !eng) return;
     const enter = spring({
       frame: localFrame,
       fps,
@@ -689,8 +756,8 @@ export const Scene3DStudio: React.FC<Scene3DStudioProps> = ({
     const tGlobal = frame / fps;
     const tLocal = localFrame / fps;
     eng.update(tGlobal, tLocal, enter, pulse);
-    eng.renderer.render(eng.scene, eng.camera);
-    eng.renderer.getContext().finish();
+    gpu.renderer.render(eng.scene, eng.camera);
+    gpu.renderer.getContext().flush();
   }, [frame, localFrame, fps, pulse, type, theme.id]);
 
   return (

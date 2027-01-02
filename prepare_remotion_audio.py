@@ -63,6 +63,20 @@ def run_ffmpeg(args: list[str], cwd: Path | None = None) -> None:
 
 
 def get_dur(p: Path) -> float:
+    if p.suffix.lower() == ".wav":
+        try:
+            with wave.open(str(p), "rb") as wf:
+                fr = wf.getframerate()
+                if fr > 0:
+                    return wf.getnframes() / float(fr)
+        except Exception:
+            pass
+    try:
+        info = sf.info(str(p))
+        if info.samplerate > 0:
+            return info.frames / float(info.samplerate)
+    except Exception:
+        pass
     cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-i", str(p), "-f", "null", "-"]
     res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     m = re.findall(r"time=(\d+):(\d+):(\d+\.\d+)", res.stderr)
@@ -349,6 +363,17 @@ def main(ep_json_path: Path) -> None:
         cursor = t1
         print(f"    - {sid}: {sc_dur:.2f}s ({len(sc_words)} mots)")
 
+    # Libère la VRAM CUDA après la synthèse vocale avant le mixage/rendu
+    if tts is not None:
+        tts = None
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        except Exception:
+            pass
+
     print(f"[3/4] Mixage voix propre + bande-son lo-fi minimaliste + UI SFX ({cursor:.2f}s)...")
     v_list = _ensure_within(work / "all_voice.txt", work)
     v_list.write_text("\n".join(f"file '{w.name}'" for w in scene_wavs), encoding="utf-8")
@@ -392,6 +417,14 @@ def main(ep_json_path: Path) -> None:
             str(master_wav),
         ]
     )
+
+    # Nettoyage des fichiers temporaires intermédiaires (*_pre.wav et *_list.txt)
+    for pattern in ("*_pre.wav", "*_list.txt"):
+        for tmp_file in work.glob(pattern):
+            try:
+                tmp_file.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     out_json = {
         "episodeId": ep["episodeId"],
