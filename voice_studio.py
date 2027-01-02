@@ -40,7 +40,7 @@ def clean_reference_audio(src: Path, dst: Path, start_s: float = 0.0, duration_s
     args = []
     if start_s > 0:
         args.extend(["-ss", f"{start_s:.2f}"])
-    args.extend(["-i", str(src)])
+    args.extend(["-protocol_whitelist", "file,pipe", "-i", str(src)])
     if duration_s > 0:
         args.extend(["-t", f"{duration_s:.2f}"])
     args.extend(

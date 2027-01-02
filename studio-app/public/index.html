@@ -641,6 +641,44 @@
   </main>
 
   <script>
+    const VSH_TOKEN = document.querySelector('meta[name="vsh-token"]')?.content || "";
+
+    function escapeHtml(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    // Automatically attach per-session CSRF token to all /api/* fetch & XHR calls
+    const _nativeFetch = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+      const url = typeof input === "string" ? input : (input instanceof URL ? input.href : input?.url || "");
+      const isApi = url.startsWith("/api/") || url.startsWith(window.location.origin + "/api/");
+      if (isApi && VSH_TOKEN) {
+        const headers = new Headers(init.headers || (typeof input !== "string" && input?.headers) || {});
+        headers.set("X-VSH-Token", VSH_TOKEN);
+        return _nativeFetch(input, { ...init, headers });
+      }
+      return _nativeFetch(input, init);
+    };
+
+    const _origXhrOpen = XMLHttpRequest.prototype.open;
+    const _origXhrSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+      const u = String(url || "");
+      this._vshIsApi = u.startsWith("/api/") || u.startsWith(window.location.origin + "/api/");
+      return _origXhrOpen.call(this, method, url, ...rest);
+    };
+    XMLHttpRequest.prototype.send = function(...args) {
+      if (this._vshIsApi && VSH_TOKEN) {
+        try { this.setRequestHeader("X-VSH-Token", VSH_TOKEN); } catch {}
+      }
+      return _origXhrSend.apply(this, args);
+    };
+
     const SWATCHES = {
       "claude-avatar": "linear-gradient(90deg, #F5F0E8, #D97757)",
       "nate-assets": "linear-gradient(90deg, #071310, #10B981, #38BDF8)",
@@ -681,6 +719,7 @@
     }
 
     async function init() {
+      bindDelegatedListeners();
       const [pRes] = await Promise.all([fetch("/api/presets"), loadVoices()]);
       const data = await pRes.json();
       presets = data.presets;
@@ -688,6 +727,99 @@
       selectPreset(presets[0].styleId);
       await Promise.all([loadStatus(), loadCurrentTimeline()]);
       connectSSE();
+    }
+
+    let delegatedBound = false;
+    function bindDelegatedListeners() {
+      if (delegatedBound) return;
+      delegatedBound = true;
+
+      document.getElementById("stylesGrid")?.addEventListener("click", (e) => {
+        const card = e.target.closest("[data-style-id]");
+        if (card) selectPreset(card.dataset.styleId);
+      });
+
+      document.getElementById("voicesGrid")?.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-voice-action]");
+        if (!btn) return;
+        const action = btn.dataset.voiceAction;
+        const voiceId = btn.dataset.voiceId;
+        if (!voiceId) return;
+        if (action === "favorite") toggleFavoriteVoice(voiceId);
+        else if (action === "preview") previewVoice(voiceId, null, btn.id || null);
+        else if (action === "select") selectVoice(voiceId);
+        else if (action === "upgrade-url") openUpgradeUrlBox(voiceId, btn.dataset.voiceName || voiceId);
+        else if (action === "upgrade-file") triggerUpgradeClone(voiceId);
+        else if (action === "delete") deleteVoice(voiceId);
+      });
+
+      document.getElementById("fishResultsGrid")?.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-fish-action]");
+        if (!btn) return;
+        const idx = Number(btn.dataset.fishIdx);
+        if (!Number.isInteger(idx) || idx < 0) return;
+        const action = btn.dataset.fishAction;
+        if (action === "test") importAndTestFishVoice(idx);
+        else if (action === "sample") playFishSample(idx);
+        else if (action === "import") importFishVoice(idx);
+      });
+
+      const scenesEl = document.getElementById("scenesContainer");
+      scenesEl?.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-scene-remove]");
+        if (!btn) return;
+        const idx = Number(btn.dataset.sceneRemove);
+        if (Number.isInteger(idx)) removeScene(idx);
+      });
+      scenesEl?.addEventListener("change", (e) => {
+        const el = e.target.closest("[data-scene-idx]");
+        if (!el) return;
+        const idx = Number(el.dataset.sceneIdx);
+        if (!Number.isInteger(idx) || !scenes[idx]) return;
+        const field = el.dataset.sceneField;
+        if (field === "visualType") {
+          scenes[idx].visual.type = el.value;
+          renderScenes();
+        } else if (field === "mood") {
+          scenes[idx].mood = el.value;
+        } else if (field === "mediaFile") {
+          uploadSceneMedia(idx, el);
+        }
+      });
+      scenesEl?.addEventListener("input", (e) => {
+        const el = e.target.closest("[data-scene-idx]");
+        if (!el) return;
+        const idx = Number(el.dataset.sceneIdx);
+        if (!Number.isInteger(idx) || !scenes[idx]) return;
+        const field = el.dataset.sceneField;
+        if (field === "headline") scenes[idx].headline = el.value;
+        else if (field === "text") scenes[idx].text = el.value;
+      });
+
+      document.getElementById("tlScenesBar")?.addEventListener("click", (e) => {
+        const seg = e.target.closest("[data-seek]");
+        if (seg) seekTimeline(Number(seg.dataset.seek));
+      });
+
+      const chipsEl = document.getElementById("tlWordChips");
+      chipsEl?.addEventListener("click", (e) => {
+        const seekEl = e.target.closest("[data-seek]");
+        if (seekEl) {
+          seekTimeline(Number(seekEl.dataset.seek));
+          return;
+        }
+        const delBtn = e.target.closest("[data-word-del]");
+        if (delBtn) {
+          const idx = Number(delBtn.dataset.wordDel);
+          if (Number.isInteger(idx)) deleteTimelineWord(idx);
+        }
+      });
+      chipsEl?.addEventListener("input", (e) => {
+        const inp = e.target.closest("[data-word-edit]");
+        if (!inp) return;
+        const idx = Number(inp.dataset.wordEdit);
+        if (Number.isInteger(idx)) editTimelineWord(idx, inp);
+      });
     }
 
     function updateVoiceCounters() {
@@ -777,8 +909,8 @@
       sel.innerHTML = groups
         .filter(([, arr]) => arr.length > 0)
         .map(([label, arr]) => `
-          <optgroup label="${label}">
-            ${arr.map(v => `<option value="${v.id}" ${v.id === selectedVoiceId ? "selected" : ""}>${v.favorite ? "★ " : ""}${v.emoji} ${v.name} — ${v.badge}</option>`).join("")}
+          <optgroup label="${escapeHtml(label)}">
+            ${arr.map(v => `<option value="${escapeHtml(v.id)}" ${v.id === selectedVoiceId ? "selected" : ""}>${v.favorite ? "★ " : ""}${escapeHtml(v.emoji)} ${escapeHtml(v.name)} — ${escapeHtml(v.badge)}</option>`).join("")}
           </optgroup>
         `).join("");
       const active = voices.find(v => v.id === selectedVoiceId);
@@ -823,23 +955,26 @@
         const badgeCls = v.hasCloneSample ? "" : v.category === "character" ? "char" : v.engine === "chatterbox" ? "rtx" : "";
         const canUpgrade = v.cloneable && v.category !== "custom";
         const canDelete = v.category === "custom" || (v.cloneable && v.hasCloneSample);
+        const safeId = escapeHtml(v.id);
+        const safeName = escapeHtml(v.name);
+        const favLabel = isFav ? "Retirer des favoris" : "Ajouter aux favoris";
         return `
           <div class="voice-card ${isFav ? "fav-voice" : ""} ${isActive ? "active-voice" : ""}">
             <div class="voice-head">
-              <div class="voice-emoji">${v.emoji || "🎙️"}</div>
+              <div class="voice-emoji">${escapeHtml(v.emoji || "🎙️")}</div>
               <div class="voice-head-info">
-                <div class="voice-name">${v.name}</div>
-                <div class="voice-badge ${badgeCls}">${v.badge}</div>
+                <div class="voice-name">${safeName}</div>
+                <div class="voice-badge ${badgeCls}">${escapeHtml(v.badge)}</div>
               </div>
-              <button class="fav-btn ${isFav ? "is-fav" : ""}" onclick="toggleFavoriteVoice('${v.id}')" title="${isFav ? "Retirer des favoris" : "Ajouter aux favoris"}" aria-label="${isFav ? "Retirer des favoris" : "Ajouter aux favoris"}">${isFav ? "★" : "☆"}</button>
+              <button class="fav-btn ${isFav ? "is-fav" : ""}" data-voice-action="favorite" data-voice-id="${safeId}" title="${favLabel}" aria-label="${favLabel}">${isFav ? "★" : "☆"}</button>
             </div>
-            <div class="voice-desc">${v.desc || ""}</div>
+            <div class="voice-desc">${escapeHtml(v.desc || "")}</div>
             <div class="voice-actions">
-              <button class="btn btn-secondary btn-sm" id="test-btn-${v.id}" onclick="previewVoice('${v.id}', null, 'test-btn-${v.id}')">▶ Tester</button>
-              <button class="btn ${isActive ? "btn-green" : "btn-secondary"} btn-sm" onclick="selectVoice('${v.id}')">${isActive ? "✓ Active" : "✓ Utiliser"}</button>
-              ${canUpgrade ? `<button class="btn btn-purple btn-sm" onclick="openUpgradeUrlBox('${v.id}', '${v.name.replace(/'/g, "\\'")}')">🔗 Lien YT/Insta</button>` : ""}
-              ${canUpgrade ? `<button class="btn btn-secondary btn-sm" onclick="triggerUpgradeClone('${v.id}')">📁 Fichier</button>` : ""}
-              ${canDelete ? `<button class="btn btn-danger btn-sm" onclick="deleteVoice('${v.id}')">${v.category === "custom" ? "Suppr." : "↺ Style"}</button>` : ""}
+              <button class="btn btn-secondary btn-sm" id="test-btn-${safeId}" data-voice-action="preview" data-voice-id="${safeId}">▶ Tester</button>
+              <button class="btn ${isActive ? "btn-green" : "btn-secondary"} btn-sm" data-voice-action="select" data-voice-id="${safeId}">${isActive ? "✓ Active" : "✓ Utiliser"}</button>
+              ${canUpgrade ? `<button class="btn btn-purple btn-sm" data-voice-action="upgrade-url" data-voice-id="${safeId}" data-voice-name="${safeName}">🔗 Lien YT/Insta</button>` : ""}
+              ${canUpgrade ? `<button class="btn btn-secondary btn-sm" data-voice-action="upgrade-file" data-voice-id="${safeId}">📁 Fichier</button>` : ""}
+              ${canDelete ? `<button class="btn btn-danger btn-sm" data-voice-action="delete" data-voice-id="${safeId}">${v.category === "custom" ? "Suppr." : "↺ Style"}</button>` : ""}
             </div>
           </div>
         `;
@@ -1089,26 +1224,27 @@
         grid.innerHTML = fishResults.map((it, idx) => {
           const already = importedIds.has("fish_" + String(it.id || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 24));
           const tagsStr = (it.tags || []).slice(0, 4).join(" • ");
+          const langsStr = (it.languages || []).slice(0, 3).join(", ").toUpperCase();
           return `
             <div class="voice-card" style="background:#131620;border-color:#263244;">
               <div class="voice-head">
                 <div class="voice-emoji">🐟</div>
                 <div>
-                  <div class="voice-name">${it.title.replace(/</g, "&lt;")}</div>
-                  <div class="voice-badge" style="color:#60a5fa;">${(it.languages || []).slice(0, 3).join(", ").toUpperCase()} • ${(it.taskCount || 0).toLocaleString("fr-FR")} util.</div>
+                  <div class="voice-name">${escapeHtml(it.title)}</div>
+                  <div class="voice-badge" style="color:#60a5fa;">${escapeHtml(langsStr)} • ${escapeHtml((it.taskCount || 0).toLocaleString("fr-FR"))} util.</div>
                 </div>
               </div>
-              <div class="voice-desc">${(tagsStr || it.description || "Voix communautaire Fish Audio").replace(/</g, "&lt;")}</div>
+              <div class="voice-desc">${escapeHtml(tagsStr || it.description || "Voix communautaire Fish Audio")}</div>
               <div class="voice-actions">
-                <button class="btn btn-green btn-sm" id="fish-test-${idx}" onclick="importAndTestFishVoice(${idx})">▶ Tester ma phrase</button>
-                <button class="btn btn-secondary btn-sm" onclick="playFishSample(${idx})">🔊 Démo auteur</button>
-                <button class="btn ${already ? "btn-secondary" : "btn-purple"} btn-sm" id="fish-imp-${idx}" onclick="importFishVoice(${idx})">${already ? "✓ Importée" : "⬇️ Importer"}</button>
+                <button class="btn btn-green btn-sm" id="fish-test-${idx}" data-fish-action="test" data-fish-idx="${idx}">▶ Tester ma phrase</button>
+                <button class="btn btn-secondary btn-sm" data-fish-action="sample" data-fish-idx="${idx}">🔊 Démo auteur</button>
+                <button class="btn ${already ? "btn-secondary" : "btn-purple"} btn-sm" id="fish-imp-${idx}" data-fish-action="import" data-fish-idx="${idx}">${already ? "✓ Importée" : "⬇️ Importer"}</button>
               </div>
             </div>
           `;
         }).join("");
       } catch (err) {
-        grid.innerHTML = `<div style="grid-column:1/-1;color:#f87171;font-size:13px;">Erreur Fish Audio : ${err.message}</div>`;
+        grid.innerHTML = `<div style="grid-column:1/-1;color:#f87171;font-size:13px;">Erreur Fish Audio : ${escapeHtml(err.message)}</div>`;
       } finally {
         btn.disabled = false;
         btn.textContent = "🔍 Rechercher";
@@ -1118,11 +1254,21 @@
     function playFishSample(idx) {
       const it = fishResults[idx];
       if (!it || !it.sampleUrl) return;
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(String(it.sampleUrl));
+      } catch {
+        return;
+      }
+      const host = parsedUrl.hostname.toLowerCase().replace(/\.$/, "");
+      if (parsedUrl.protocol !== "https:" || !(host === "fish.audio" || host.endsWith(".fish.audio"))) {
+        return;
+      }
       const lbl = document.getElementById("libAudioLabel");
       const la = document.getElementById("libAudioPlayer");
       lbl.textContent = `🔊 Démo originale de l'auteur Fish Audio : ${it.title} (clique sur « ▶ Tester ma phrase » pour lire ton texte !)`;
       lbl.style.color = "#60a5fa";
-      la.src = it.sampleUrl;
+      la.src = parsedUrl.href;
       la.play().catch(() => {});
     }
 
@@ -1195,11 +1341,11 @@
     function renderStyles() {
       const grid = document.getElementById("stylesGrid");
       grid.innerHTML = presets.map(p => `
-        <div class="style-card ${p.styleId === activeStyleId ? "selected" : ""}" onclick="selectPreset('${p.styleId}')">
+        <div class="style-card ${p.styleId === activeStyleId ? "selected" : ""}" data-style-id="${escapeHtml(p.styleId)}">
           <div class="style-swatch" style="background:${SWATCHES[p.styleId] || "#D97757"}"></div>
-          <div class="style-tag">${p.badge}</div>
-          <div class="style-name">${p.name}</div>
-          <div class="style-desc">${p.desc}</div>
+          <div class="style-tag">${escapeHtml(p.badge)}</div>
+          <div class="style-name">${escapeHtml(p.name)}</div>
+          <div class="style-desc">${escapeHtml(p.desc)}</div>
         </div>
       `).join("");
     }
@@ -1228,12 +1374,12 @@
         <div class="scene-box">
           <div class="scene-head">
             <span class="scene-num">SCÈNE ${String(i + 1).padStart(2, "0")}</span>
-            <button class="btn btn-danger" onclick="removeScene(${i})">Supprimer</button>
+            <button class="btn btn-danger" data-scene-remove="${i}">Supprimer</button>
           </div>
           <div class="row">
             <div>
               <label>Visuel 60 fps</label>
-              <select onchange="scenes[${i}].visual.type=this.value; renderScenes();">
+              <select data-scene-idx="${i}" data-scene-field="visualType">
                 ${[
                   ["studio_3d_stage", "🧊 [VRAIE 3D WebGL] Studio Tech Métal & Laser (@bytebene)"],
                   ["city_3d_blocks", "🧊 [VRAIE 3D WebGL] Ville 3D Interactive (In My City)"],
@@ -1252,30 +1398,30 @@
                   ["reel_stack", "Studio Reel Pro — Cartes 3D + Onde + Badges (@blandine)"],
                   ["daw_timeline", "MotionMaxxed Pro — Timeline 5 Pistes & Code (@bartholomew)"],
                   ["photo_card", "Photo encadrée 3D"],
-                ].map(([v, lbl]) => `<option value="${v}" ${sc.visual.type === v ? "selected" : ""}>${lbl}</option>`).join("")}
+                ].map(([v, lbl]) => `<option value="${escapeHtml(v)}" ${sc.visual.type === v ? "selected" : ""}>${escapeHtml(lbl)}</option>`).join("")}
               </select>
             </div>
             <div>
               <label>Humeur Mascotte</label>
-              <select onchange="scenes[${i}].mood=this.value">
-                ${["shocked", "happy", "celebrate", "thinking", "neutral", "talking"].map(m => `<option value="${m}" ${sc.mood === m ? "selected" : ""}>${m}</option>`).join("")}
+              <select data-scene-idx="${i}" data-scene-field="mood">
+                ${["shocked", "happy", "celebrate", "thinking", "neutral", "talking"].map(m => `<option value="${escapeHtml(m)}" ${sc.mood === m ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
               </select>
             </div>
             <div>
               <label>Titre court de la scène</label>
-              <input value="${(sc.headline || "").replace(/"/g, "&quot;")}" oninput="scenes[${i}].headline=this.value" />
+              <input value="${escapeHtml(sc.headline || "")}" data-scene-idx="${i}" data-scene-field="headline" />
             </div>
           </div>
           ${(sc.visual.type === "video_clip" || sc.visual.type === "ps2_cutscene" || sc.visual.type === "photo_card") ? `
             <div style="margin-bottom:10px;">
               <label>Importer une image ou un clip .mp4 (WanGP / Open Higgsfield)</label>
-              <input type="file" accept="video/mp4,image/*" onchange="uploadSceneMedia(${i}, this)" />
-              <div style="font-size:11px;color:#34d399;margin-top:4px;">${sc.visual.props?.videoSrc || sc.visual.props?.src || sc.visual.props?.imageSrc || "Aucun fichier importé (rendu par défaut actif)"}</div>
+              <input type="file" accept="video/mp4,image/*" data-scene-idx="${i}" data-scene-field="mediaFile" />
+              <div style="font-size:11px;color:#34d399;margin-top:4px;">${escapeHtml(sc.visual.props?.videoSrc || sc.visual.props?.src || sc.visual.props?.imageSrc || "Aucun fichier importé (rendu par défaut actif)")}</div>
             </div>
           ` : ""}
           <div>
             <label>Texte parlé (voix-off française)</label>
-            <textarea oninput="scenes[${i}].text=this.value">${sc.text || ""}</textarea>
+            <textarea data-scene-idx="${i}" data-scene-field="text">${escapeHtml(sc.text || "")}</textarea>
           </div>
         </div>
       `).join("");
@@ -1399,19 +1545,22 @@
       const bar = document.getElementById("tlScenesBar");
       const scs = timelineEpisode.scenes || [];
       bar.innerHTML = scs.map((sc, idx) => {
-        const pct = dur > 0 ? Math.max(4, ((sc.end - sc.start) / dur) * 100) : (100 / Math.max(1, scs.length));
-        return `<div class="tl-seg" style="width:${pct}%;background:${colors[idx % colors.length]};" title="${(sc.headline || sc.id).replace(/"/g, "&quot;")} (${sc.start.toFixed(1)}s–${sc.end.toFixed(1)}s)" onclick="seekTimeline(${sc.start})"></div>`;
+        const startNum = Number(sc.start) || 0;
+        const endNum = Number(sc.end) || 0;
+        const pct = dur > 0 ? Math.max(4, ((endNum - startNum) / dur) * 100) : (100 / Math.max(1, scs.length));
+        return `<div class="tl-seg" style="width:${pct}%;background:${colors[idx % colors.length]};" title="${escapeHtml(sc.headline || sc.id)} (${startNum.toFixed(1)}s–${endNum.toFixed(1)}s)" data-seek="${startNum}"></div>`;
       }).join("");
 
       const chips = document.getElementById("tlWordChips");
       chips.innerHTML = timelineWords.map((w, idx) => {
-        const safeVal = String(w.text || "").replace(/"/g, "&quot;");
+        const startNum = Number(w.start) || 0;
+        const safeVal = escapeHtml(w.text || "");
         const wCh = Math.max(3, Math.min(20, String(w.text || "").length + 1));
         return `
           <span class="word-chip ${w._edited ? "edited" : ""}" id="wchip-${idx}">
-            <span class="wc-t" title="Écouter à ${Number(w.start).toFixed(2)}s" onclick="seekTimeline(${Number(w.start)})">${Number(w.start).toFixed(1)}s</span>
-            <input value="${safeVal}" style="width:${wCh}ch;" oninput="editTimelineWord(${idx}, this)" />
-            <button class="wc-del" title="Supprimer ce mot" onclick="deleteTimelineWord(${idx})">×</button>
+            <span class="wc-t" title="Écouter à ${startNum.toFixed(2)}s" data-seek="${startNum}">${startNum.toFixed(1)}s</span>
+            <input value="${safeVal}" style="width:${wCh}ch;" data-word-edit="${idx}" />
+            <button class="wc-del" title="Supprimer ce mot" data-word-del="${idx}">×</button>
           </span>
         `;
       }).join("");
@@ -1486,7 +1635,7 @@
     }
 
     function connectSSE() {
-      const ev = new EventSource("/api/render/stream");
+      const ev = new EventSource("/api/render/stream?token=" + encodeURIComponent(VSH_TOKEN));
       ev.onmessage = (e) => {
         const j = JSON.parse(e.data);
         document.getElementById("progBar").style.width = (j.progress || 0) + "%";
@@ -1539,16 +1688,16 @@
       const gg = document.getElementById("galleryGrid");
       gg.innerHTML = st.videos.map(v => `
         <div class="vid-card">
-          <video class="player" controls preload="metadata" src="${v.url}"></video>
-          <div style="font-weight:800;font-size:14px;word-break:break-all;">${v.name}</div>
-          <div style="font-size:12px;color:var(--muted);">${v.sizeMB} Mo</div>
+          <video class="player" controls preload="metadata" src="${escapeHtml(v.url)}"></video>
+          <div style="font-weight:800;font-size:14px;word-break:break-all;">${escapeHtml(v.name)}</div>
+          <div style="font-size:12px;color:var(--muted);">${escapeHtml(v.sizeMB)} Mo</div>
         </div>
       `).join("");
 
       document.getElementById("promptsBox").innerHTML = st.wangpPrompts.map(pr => `
         <div class="prompt-card">
-          <strong style="color:var(--text);display:block;margin-bottom:4px;">${pr.style}</strong>
-          <div>${pr.prompt}</div>
+          <strong style="color:var(--text);display:block;margin-bottom:4px;">${escapeHtml(pr.style)}</strong>
+          <div>${escapeHtml(pr.prompt)}</div>
         </div>
       `).join("");
     }
